@@ -1,0 +1,31 @@
+[gd_scene format=3 uid="uid://inlud6kq2kw2"]
+
+[ext_resource type="Script" uid="uid://c8th2blkoww7a" path="res://scripts/item_pickup.gd" id="1_84rve"]
+[ext_resource type="Script" uid="uid://bcw1wigdrttht" path="res://scripts/item_data.gd" id="2_e72jk"]
+[ext_resource type="Texture2D" uid="uid://bp7txf1wvrnxt" path="res://assets/items_sprite.png" id="3_wgna5"]
+
+[sub_resource type="Resource" id="Resource_gee14"]
+script = ExtResource("2_e72jk")
+item_ID = 4
+item_name = "can"
+path_to_scene = "res://scenes/can.tscn"
+throwable = true
+metadata/_custom_type_script = "uid://bcw1wigdrttht"
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_84rve"]
+radius = 11.0
+
+[node name="Can" type="Area2D" unique_id=1440496427]
+collision_mask = 2
+script = ExtResource("1_84rve")
+item = SubResource("Resource_gee14")
+
+[node name="SpriteIcon" type="Sprite2D" parent="." unique_id=1200569205]
+texture = ExtResource("3_wgna5")
+region_enabled = true
+region_rect = Rect2(16, 69, 32, 55)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1527151940]
+shape = SubResource("CircleShape2D_84rve")
+
+[connection signal="body_entered" from="." to="." method="_on_body_entered"]

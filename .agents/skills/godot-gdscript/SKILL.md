@@ -1,13 +1,10 @@
 ---
 name: godot-gdscript
 description: "Use when writing or reviewing Godot 4 GDScript in Ebb."
-version: 1.0.0
 license: MIT
-platforms: [linux, macos, windows]
 metadata:
-  hermes:
-    tags: [godot, gdscript, game-dev, functional, procedural-generation, ebb]
-    related_skills: [code-design-style, systematic-debugging, requesting-code-review]
+  author: Mai Rupnik, Hermes Agent
+  tags: godot, gdscript, game-dev, functional, procedural-generation, ebb
 ---
 
 # Godot 4 & GDScript (Ebb)
@@ -20,10 +17,9 @@ metadata:
 ## 1. Ebb Project Baseline
 
 - **Engine:** Godot 4.7 (`Forward Plus`, `config/features=PackedStringArray("4.7", "Forward Plus")`, viewport `1920x1080` with `1280x720` window override and `canvas_items` stretch).
-- **Formatting:** Hard tabs (`tab_size = 4`), UTF-8 (`.zed/settings.json`, `.editorconfig`), no trailing semicolons, and `##` doc comments with Godot BBCode (`[param ...]`, `[enum ...]`, `[codeblock]`) on public APIs (see `scripts/dual_grid_manager.gd`).
+- **Formatting:** Hard tabs (`tab_size = 4`), UTF-8 (`.editorconfig`), no trailing semicolons, and `##` doc comments with Godot BBCode (`[param ...]`, `[enum ...]`, `[codeblock]`) on public APIs (see `scripts/dual_grid_manager.gd`).
 - **Ownership boundary:** Procedural world generation (`scripts/world_generation/`, `DualGridManager`, `BiomeData`) couples to the renderer through `DualGridManager.render_world(world: Dictionary)` and `DualGridManager.update_cells(world_cells: Array)`. Keep world generation decoupled from player movement and inventory scripts.
 - **Generated files:** Never hand-edit `.uid` or `.import` files; let Godot manage them.
-- **Git remotes:** `origin` is the private Forgejo mirror (`mai/ebb`, where `.agents/skills/` lives); `github` is the personal fork and `upstream` is the team repository. Never push `.agents/` to `github` or `upstream`.
 
 ## 2. Functional Style in GDScript
 
@@ -68,7 +64,7 @@ item_ids.assign(edible_items.map(func(item: Item) -> int: return item.item_ID))
 
 ## 4. Verification
 
-Run checks on a host with Godot 4.7 installed (for example, `g14` where `/usr/bin/godot` is Godot 4.7.2):
+Run checks with the Godot 4.7 binary on `PATH` (`godot` on Linux/macOS, `godot.exe` or the full install path on Windows), from the project root:
 
 ```bash
 # Parse and type-check a single script headlessly
@@ -78,4 +74,4 @@ godot --headless --path . --check-only --script scripts/world_generation/world_g
 godot --headless --path . --quit
 ```
 
-For pure world-generation logic (noise thresholds, biome distribution, chunk determinism), exercise functions headlessly via a lightweight `SceneTree` script (`godot --headless --path . --script <test_script.gd>`) rather than manual editor clicks alone.
+Pin the engine version teammates and CI use, so everyone parses the same GDScript. For pure world-generation logic (noise thresholds, biome distribution, chunk determinism), exercise functions headlessly via a lightweight `SceneTree` script (`godot --headless --path . --script <test_script.gd>`) rather than manual editor clicks alone.

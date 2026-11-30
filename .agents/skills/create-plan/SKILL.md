@@ -1,7 +1,10 @@
 ---
 name: create-plan
-description: "Use when asked for a concise implementation plan before making changes."
-version: 1.0.0
+description: "Use when asked for a concise implementation plan."
+license: MIT
+metadata:
+  author: Mai Rupnik, Hermes Agent
+  tags: planning, implementation, review
 ---
 
 # Create Plan
@@ -74,8 +77,8 @@ Use this format unless the user gives a different template:
 A plan whose validation can only pass on the machine it was written on is not finished. For every
 acceptance criterion, name the host that executes it and confirm the precondition exists **there**:
 
-- device access (group membership on `/dev/*`, exclusive port, driver), tool version, and any file whose
-  paths were generated for a different directory layout;
+- device access (permissions, exclusive port, driver), tool version, and any file whose paths were
+  generated for a different directory layout;
 - network reachability, if the validation needs to clone, install, or sync;
 - state the plan itself changes (a boot parameter, a service, a partition) — say how to get back.
 
@@ -86,7 +89,7 @@ to discover at the bench.
 ## Reviewing a plan you did not write
 
 Read it as a claim set, not as instructions: for each factual statement, run the check that would falsify it
-(`nproc` vs "4 cores", the file's actual size vs a quoted size, the tool's actual behaviour vs the documented
+(the tool's reported core count vs "4 cores", the file's actual size vs a quoted size, the tool's actual behaviour vs the documented
 command). Report in one pass: what verified, what is wrong, and what the plan silently assumes. Prioritise the
 gaps by whether they cost minutes tonight or an hour at the run — and say which one to drop if the schedule is
 tight, rather than leaving the reader to arbitrate.

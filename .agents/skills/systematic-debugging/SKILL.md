@@ -1,14 +1,10 @@
 ---
 name: systematic-debugging
-description: "4-phase root cause debugging: understand bugs before fixing."
-version: 1.1.0
-author: Hermes Agent (adapted from obra/superpowers)
+description: "Root-cause debugging: understand bugs before fixing."
 license: MIT
-platforms: [linux, macos, windows]
 metadata:
-  hermes:
-    tags: [debugging, troubleshooting, problem-solving, root-cause, investigation]
-    related_skills: [test-driven-development, subagent-driven-development]
+  author: Mai Rupnik, Hermes Agent
+  tags: debugging, troubleshooting, problem-solving, root-cause, investigation
 ---
 
 # Systematic Debugging
@@ -74,7 +70,7 @@ You MUST complete each phase before proceeding to the next.
 - Read stack traces completely
 - Note line numbers, file paths, error codes
 
-**Action:** Use `read_file` on the relevant source files. Use `search_files` to find the error string in the codebase.
+**Action:** Read the relevant source files and search the codebase for the error string.
 
 ### 2. Build a Tight Feedback Loop
 
@@ -105,7 +101,7 @@ You MUST complete each phase before proceeding to the next.
 
 For non-deterministic bugs, the immediate goal is a higher reproduction rate, not perfection. Run the trigger 100x, parallelize, add stress, narrow timing windows, or inject sleeps. A 50% flake is debuggable; a 1% flake usually is not.
 
-**Action:** Use the `terminal` tool to run the tight loop:
+**Action:** Run the tight loop with your shell:
 
 ```bash
 # Run a specific failing test
@@ -180,14 +176,14 @@ log window) — that list is a window on the data, not a census of it.
   step, and it is the same loop Phase 1 asks for. Correct the report the moment the probe disagrees — do
   not keep building on the first reading.
 
-**Action:** Use `search_files` to trace references:
+**Action:** Trace references with a code search:
 
-```python
+```bash
 # Find where the function is called
-search_files("function_name(", path="src/", file_glob="*.py")
+grep -rn "function_name(" src/
 
 # Find where the variable is set
-search_files("variable_name\\s*=", path="src/", file_glob="*.py")
+grep -rnE "variable_name\s*=" src/
 ```
 
 ### Phase 1 Completion Checklist
@@ -221,10 +217,10 @@ Done when removing any remaining element makes the loop go green. A minimal repr
 - Locate similar working code in the same codebase
 - What works that's similar to what's broken?
 
-**Action:** Use `search_files` to find comparable patterns:
+**Action:** Search for comparable patterns:
 
-```python
-search_files("similar_pattern", path="src/", file_glob="*.py")
+```bash
+grep -rn "similar_pattern" src/
 ```
 
 ### 2. Compare Against References
@@ -292,7 +288,7 @@ If the user is present, show the ranked list before testing. They may have domai
 - Simplest possible reproduction
 - Automated test if possible
 - MUST have before fixing
-- Use the `test-driven-development` skill
+- Write the failing test first (RED), then fix the root cause
 
 ### 2. Implement Single Fix
 
@@ -378,44 +374,29 @@ If you catch yourself thinking:
 | **3. Hypothesis** | Form theory, test minimally, one variable at a time | Confirmed or new hypothesis |
 | **4. Implementation** | Create regression test, fix root cause, verify | Bug resolved, all tests pass |
 
-## Hermes Agent Integration
+## Agent Integration
 
-### Investigation Tools
+### Investigation tools
 
-Use these Hermes tools during Phase 1:
+Phase 1 uses four capabilities, whatever your agent calls them:
 
-- **`search_files`** — Find error strings, trace function calls, locate patterns
-- **`read_file`** — Read source code with line numbers for precise analysis
-- **`terminal`** — Run tests, check git history, reproduce bugs
-- **`web_search`/`web_extract`** — Research error messages, library docs
+- **Code search** — find error strings, trace call sites, locate patterns
+- **File reads with line numbers** — precise analysis of the failing code path
+- **Shell** — run tests, check git history, reproduce the bug
+- **Web search / fetch** — research error messages and library documentation
 
-### With delegate_task
+### Fresh-context investigation
 
-For complex multi-component debugging, dispatch investigation subagents:
+For complex multi-component debugging, hand the investigation to a subagent or a fresh session when
+your agent supports one (Hermes: `delegate_task`; Claude Code: Task tool; Gemini CLI: a new
+sub-session). Give it the exact error, file path, and repro command; ask for findings and a
+root-cause hypothesis only — never a fix.
 
-```python
-delegate_task(
-    goal="Investigate why [specific test/behavior] fails",
-    context="""
-    Follow systematic-debugging skill:
-    1. Read the error message carefully
-    2. Reproduce the issue
-    3. Trace the data flow to find root cause
-    4. Report findings — do NOT fix yet
-
-    Error: [paste full error]
-    File: [path to failing code]
-    Test command: [exact command]
-    """,
-    toolsets=['terminal', 'file']
-)
-```
-
-### With test-driven-development
+### With test-driven development
 
 When fixing bugs:
 1. Write a test that reproduces the bug (RED)
-2. Debug systematically to find root cause
+2. Debug systematically to find the root cause
 3. Fix the root cause (GREEN)
 4. The test proves the fix and prevents regression
 

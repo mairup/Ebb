@@ -1,14 +1,10 @@
 ---
 name: requesting-code-review
 description: "Pre-commit review: security scan, quality gates, auto-fix."
-version: 2.1.0
-author: Hermes Agent (adapted from obra/superpowers + MorAlekss)
 license: MIT
-platforms: [linux, macos, windows]
 metadata:
-  hermes:
-    tags: [code-review, security, verification, quality, pre-commit, auto-fix]
-    related_skills: [subagent-driven-development, test-driven-development, github]
+  author: Mai Rupnik, Hermes Agent (adapted from obra/superpowers + MorAlekss)
+  tags: code-review, security, verification, quality, pre-commit, auto-fix
 ---
 
 # Pre-Commit Code Verification
@@ -49,7 +45,8 @@ git diff HEAD -- specific_file.py
 
 ## Step 2 — Static security scan
 
-Scan added lines only. Any match is a security concern fed into Step 5.
+Scan added lines only. Any match is a security concern fed into Step 5. Run these in a POSIX shell
+(Git Bash or WSL on Windows); the `git diff | grep` form works there unchanged.
 
 ```bash
 # Hardcoded secrets
@@ -122,21 +119,22 @@ Quick scan before dispatching the reviewer:
 - [ ] No commented-out code
 - [ ] New code has tests (if test suite exists)
 
-## Step 5 — Independent reviewer subagent
+## Step 5 — Independent reviewer
 
-**Interactive sessions only.** In a one-shot run (`hermes chat -q`, `--oneshot`, a
-benchmark harness) there is no one to hand the verdict to and a fresh subagent re-pays
-the whole system prompt plus a repo re-read: skip Steps 5 and 7, apply the Step 4
+**Interactive sessions only.** In a one-shot or unattended run there is nobody to act on the verdict,
+and a fresh agent re-pays the whole prompt plus a repo re-read: skip Steps 5 and 7, apply the Step 4
 checklist to the diff yourself, run the tests, and go to Step 8.
 
-Call `delegate_task` directly — it is NOT available inside execute_code or scripts.
+Hand the review to a fresh context: a subagent when your agent has one (Hermes: `delegate_task`;
+Claude Code: Task tool; Gemini CLI: a new sub-session), otherwise a second agent or a separate chat.
 
 The reviewer gets ONLY the diff and static scan results. No shared context with
 the implementer. Fail-closed: unparseable response = fail.
 
-```python
-delegate_task(
-    goal="""You are an independent code reviewer. You have no context about how
+Reviewer brief to paste:
+
+```
+You are an independent code reviewer. You have no context about how
 these changes were made. Review the git diff and return ONLY valid JSON.
 
 FAIL-CLOSED RULES:
@@ -172,10 +170,7 @@ Return ONLY this JSON:
   "logic_errors": [],
   "suggestions": [],
   "summary": "one sentence verdict"
-}""",
-    context="Independent code review. Return only JSON verdict.",
-    toolsets=["terminal"]
-)
+}
 ```
 
 ## Step 6 — Evaluate results
@@ -200,12 +195,11 @@ Suggestions (non-blocking): [list]
 
 **Maximum 2 fix-and-reverify cycles. Interactive sessions only (see Step 5).**
 
-Spawn a THIRD agent context — not you (the implementer), not the reviewer.
+Send the fixes to a THIRD context — not you (the implementer), not the reviewer.
 It fixes ONLY the reported issues:
 
-```python
-delegate_task(
-    goal="""You are a code fix agent. Fix ONLY the specific issues listed below.
+```
+You are a code fix agent. Fix ONLY the specific issues listed below.
 Do NOT refactor, rename, or change anything else. Do NOT add features.
 
 Issues to fix:
@@ -218,10 +212,7 @@ Current diff for context:
 [INSERT GIT DIFF]
 ---
 
-Fix each issue precisely. Describe what you changed and why.""",
-    context="Fix only the reported issues. Do not change anything else.",
-    toolsets=["terminal", "file"]
-)
+Fix each issue precisely. Describe what you changed and why.
 ```
 
 After the fix agent completes, re-run Steps 1-6 (full verification cycle).
@@ -278,7 +269,7 @@ tests exist, tests pass, no regressions.
 - **Empty diff** — check `git status`, tell user nothing to verify
 - **Not a git repo** — skip and tell user
 - **Large diff (>15k chars)** — split by file, review each separately
-- **delegate_task returns non-JSON** — retry once with stricter prompt, then treat as FAIL
+- **Reviewer returns non-JSON** — retry once with a stricter prompt, then treat as FAIL
 - **False positives** — if reviewer flags something intentional, note it in fix prompt
 - **No test framework found** — skip regression check, reviewer verdict still runs
 - **Lint tools not installed** — skip that check silently, don't fail

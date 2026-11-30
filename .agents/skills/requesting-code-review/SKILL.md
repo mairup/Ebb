@@ -45,8 +45,7 @@ git diff HEAD -- specific_file.py
 
 ## Step 2 — Static security scan
 
-Scan added lines only. Any match is a security concern fed into Step 5. Run these in a POSIX shell
-(Git Bash or WSL on Windows); the `git diff | grep` form works there unchanged.
+Scan added lines only. Any match is a security concern fed into Step 5.
 
 ```bash
 # Hardcoded secrets

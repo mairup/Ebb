@@ -64,7 +64,7 @@ item_ids.assign(edible_items.map(func(item: Item) -> int: return item.item_ID))
 
 ## 4. Verification
 
-Run checks with the Godot 4.7 binary on `PATH` (`godot` on Linux/macOS, `godot.exe` or the full install path on Windows), from the project root:
+Run checks with the Godot 4.7 binary (`godot`, or the full path to it), from the project root:
 
 ```bash
 # Parse and type-check a single script headlessly

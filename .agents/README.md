@@ -12,7 +12,7 @@ Cross-agent skill library for this repository. Each subdirectory holds a `SKILL.
 
 ## Rules for these skills
 
-- Portable: must work on Linux, macOS, and Windows. No hostnames, private paths, personal
+- Portable: OS- and agent-agnostic. No hostnames, private paths, personal
   credentials, or agent-specific tool names — describe the capability, then name the tool only as
   a per-agent example.
 - Frontmatter is restricted to the spec fields (`name`, `description`, `license`, `metadata`);

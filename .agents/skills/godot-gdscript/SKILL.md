@@ -20,6 +20,7 @@ metadata:
 - **Formatting:** Hard tabs (`tab_size = 4`), UTF-8 (`.editorconfig`), no trailing semicolons, and `##` doc comments with Godot BBCode (`[param ...]`, `[enum ...]`, `[codeblock]`) on public APIs (see `scripts/dual_grid_manager.gd`).
 - **Ownership boundary:** Procedural world generation (`scripts/world_generation/`, `DualGridManager`, `BiomeData`) couples to the renderer through `DualGridManager.render_world(world: Dictionary)` and `DualGridManager.update_cells(world_cells: Array)`. Keep world generation decoupled from player movement and inventory scripts.
 - **Generated files:** Never hand-edit `.uid` or `.import` files; let Godot manage them.
+- **Design notes:** `.agents/wiki/` holds the reasoning behind the code — `world-generation.md` (pipeline, determinism, chunking, persistence) and `dual-grid-rendering.md` (masks, biome blocks, tiers). Read the relevant page before changing generation rules or the renderer's contract.
 
 ## 2. Functional Style in GDScript
 
@@ -67,11 +68,14 @@ item_ids.assign(edible_items.map(func(item: Item) -> int: return item.item_ID))
 Run checks with the Godot 4.7 binary (`godot`, or the full path to it), from the project root:
 
 ```bash
-# Parse and type-check a single script headlessly
-godot --headless --path . --check-only --script scripts/world_generation/world_gen.gd
+# Refresh the class_name and import caches after adding scripts or textures
+godot --headless --path . --import
 
-# Verify the full project loads cleanly without script/resource errors
-godot --headless --path . --quit
+# Smoke-run the project and read the log: Godot exits 0 even after runtime script errors,
+# and --check-only parses a single file in isolation, so Autoloads are not registered.
+godot --headless --path . --quit-after 120 > run.log 2>&1
+grep -nE "SCRIPT ERROR|^ERROR:" run.log
 ```
 
-Pin the engine version teammates and CI use, so everyone parses the same GDScript. For pure world-generation logic (noise thresholds, biome distribution, chunk determinism), exercise functions headlessly via a lightweight `SceneTree` script (`godot --headless --path . --script <test_script.gd>`) rather than manual editor clicks alone.
+`--check-only --script <file>` is still useful for a self-contained script with no Autoload
+dependency. Pin the engine version teammates and CI use, so everyone parses the same GDScript. For pure world-generation logic (noise thresholds, biome distribution, chunk determinism), exercise functions headlessly via a lightweight `SceneTree` script (`godot --headless --path . --script <test_script.gd>`, exit non-zero on failure) rather than manual editor clicks alone.

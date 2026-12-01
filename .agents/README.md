@@ -24,3 +24,12 @@ Cross-agent skill library for this repository. Each subdirectory holds a `SKILL.
 
 1. Create `.agents/skills/<name>/SKILL.md` with frontmatter `name`, `description`, `license`.
 2. Add a row for it to the skills table in `AGENTS.md`.
+
+Vendored skills keep their upstream `license` and a `metadata.source` line; adapt only the
+parts that do not survive the move (verification commands, references to skills this repo does
+not carry).
+
+## Wiki
+
+Design notes live in `.agents/wiki/` as plain Markdown with an `index.md` — same discovery
+rules as skills, but for reading rather than doing. No build step, no server.

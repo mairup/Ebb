@@ -20,7 +20,7 @@ metadata:
 - **Formatting:** Hard tabs (`tab_size = 4`), UTF-8 (`.editorconfig`), no trailing semicolons, and `##` doc comments with Godot BBCode (`[param ...]`, `[enum ...]`, `[codeblock]`) on public APIs (see `scripts/dual_grid_manager.gd`).
 - **Ownership boundary:** Procedural world generation (`scripts/world_generation/`, `DualGridManager`, `BiomeData`) couples to the renderer through `DualGridManager.render_world(world: Dictionary)` and `DualGridManager.update_cells(world_cells: Array)`. Keep world generation decoupled from player movement and inventory scripts.
 - **Generated files:** Never hand-edit `.uid` or `.import` files; let Godot manage them.
-- **Design notes:** `.agents/wiki/` holds the reasoning behind the code — `world-generation.md` (pipeline, determinism, chunking, persistence) and `dual-grid-rendering.md` (masks, biome blocks, tiers). Read the relevant page before changing generation rules or the renderer's contract.
+- **Design notes:** `agents/wiki/` holds the reasoning behind the code — `world-generation.md` (pipeline, determinism, chunking, persistence) and `dual-grid-rendering.md` (masks, biome blocks, tiers). Read the relevant page before changing generation rules or the renderer's contract.
 
 ## 2. Functional Style in GDScript
 

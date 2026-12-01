@@ -20,9 +20,9 @@ skill before starting work of that kind:
 ## Knowledge (wiki)
 
 Design notes that are not procedures live in `agents/wiki/` — open `agents/wiki/index.md`
-first (world generation, dual-grid rendering, items and inventory, player and controls). Plain
-Markdown in the repository: every agent and teammate reads the same text from their own
-checkout, no server or account involved.
+first (world generation, dual-grid rendering, items and inventory, player and controls, Godot
+knowledge sources, version pitfalls). Plain Markdown in the repository: every agent and teammate
+reads the same text from their own checkout, no server or account involved.
 
 ## Project conventions
 

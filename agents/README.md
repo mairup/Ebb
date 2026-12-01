@@ -22,6 +22,15 @@ the checkout — same layout, but gitignored, for skills that only make sense on
 (personal paths, private tooling). Nothing from there is ever committed, and nothing shared is
 ever duplicated into it.
 
+Some agents only discover a project's `.agents/skills/` (Hermes Agent, and the native
+Antigravity/`.agents` convention). Where that matters, link the shared set in once — a symlink,
+not a copy:
+
+```bash
+mkdir -p .agents/skills
+ln -s ../../agents/skills .agents/skills/shared
+```
+
 ## Rules for these skills
 
 - Portable: OS- and agent-agnostic. No hostnames, private paths, personal

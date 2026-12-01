@@ -15,6 +15,13 @@ points at the wiki. Agents that scan a project for `SKILL.md` files find them un
 `agents/skills/` without any extra configuration; agents that only look at one hard-coded skills
 path get there through that root guide.
 
+## Shared here, private per machine
+
+`agents/` is shared and committed. A machine may also keep a local `.agents/skills/` folder in
+the checkout — same layout, but gitignored, for skills that only make sense on that machine
+(personal paths, private tooling). Nothing from there is ever committed, and nothing shared is
+ever duplicated into it.
+
 ## Rules for these skills
 
 - Portable: OS- and agent-agnostic. No hostnames, private paths, personal

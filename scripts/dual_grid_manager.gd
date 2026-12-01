@@ -29,16 +29,32 @@ var _layers: Array[TileMapLayer] = [] # index = tier
 var _tier_biomes: Array = []          # _tier_biomes[tier] = [biomes in that tier]
 var _fill: Dictionary = {}            # biome -> { biome: true, ... } counted as "filled"
 var _top_tier := 0
+var _initialized: bool = false
 
 func _ready() -> void:
+	_ensure_initialized()
+
+func _ensure_initialized() -> bool:
+	if _initialized:
+		return true
+	if tile_set == null:
+		push_error("DualGridManager requires tile_set to be assigned.")
+		return false
+	if tile_set.tile_size.x <= 0 or tile_set.tile_size.y <= 0:
+		push_error("DualGridManager requires tile_set.tile_size to have positive dimensions (got %s)." % tile_set.tile_size)
+		return false
+
 	_build_biome_tables()
 	var offset := -Vector2(tile_set.tile_size) / 2.0
-	for t in range(_top_tier + 1):
+	for t: int in range(_top_tier + 1):
 		var layer := TileMapLayer.new()
 		layer.tile_set = tile_set
 		layer.position = offset
 		add_child(layer)  # added in tier order, so higher tiers draw on top
+		move_child(layer, t)
 		_layers.append(layer)
+	_initialized = true
+	return true
 
 func _build_biome_tables() -> void:
 	# Tier = depth in the base chain
@@ -86,13 +102,33 @@ func _build_biome_tables() -> void:
 ## dual_grid.render_world(world)
 ## [/codeblock]
 func render_world(world: Dictionary) -> void:
-	_world = world
+	if not _ensure_initialized():
+		return
+	_world = world.duplicate()
 	for layer in _layers:
 		layer.clear()
 	update_cells(world.keys())
 
+## Merges [param cells] into the rendered world and redraws only affected display cells.
+func set_cells(cells: Dictionary) -> void:
+	if not _ensure_initialized():
+		return
+	for coord: Vector2i in cells:
+		_world[coord] = cells[coord]
+	update_cells(cells.keys())
+
+## Removes [param world_cells] from the rendered world and erases or redraws affected display cells.
+func erase_cells(world_cells: Array) -> void:
+	if not _ensure_initialized():
+		return
+	for coord: Vector2i in world_cells:
+		_world.erase(coord)
+	update_cells(world_cells)
+
 # Redraw only around these world cells (use this for chunks or changes later).
 func update_cells(world_cells: Array) -> void:
+	if not _ensure_initialized():
+		return
 	var todo := {}
 	for c in world_cells:
 		# A world cell touches 4 display cells
@@ -106,6 +142,14 @@ func update_cells(world_cells: Array) -> void:
 func _biome_at(c: Vector2i) -> int:
 	return _world.get(c, BiomeData.Biome.DIRT)
 
+func _has_loaded_neighbor(d: Vector2i) -> bool:
+	return (
+		_world.has(d + Vector2i(-1, -1))
+		or _world.has(d + Vector2i(0, -1))
+		or _world.has(d + Vector2i(-1, 0))
+		or _world.has(d + Vector2i(0, 0))
+	)
+
 func _mask(d: Vector2i, biome: int) -> int:
 	var fill: Dictionary = _fill[biome]
 	var mask := 0
@@ -116,6 +160,11 @@ func _mask(d: Vector2i, biome: int) -> int:
 	return mask
 
 func _render_cell(d: Vector2i) -> void:
+	if not _has_loaded_neighbor(d):
+		for layer: TileMapLayer in _layers:
+			layer.erase_cell(d)
+		return
+
 	var covered := false
 	for tier in range(_top_tier, 0, -1):
 		var layer := _layers[tier]

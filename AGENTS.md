@@ -1,7 +1,6 @@
 # Agent guide — Ebb
 
-2D top-down survival game in Godot 4.7 (Forward Plus). Player wanders procedurally generated
-terrain, loses health over time, and restores it with food and pickups.
+2D top-down survival game in Godot 4.7 (Forward Plus).
 
 ## Skills
 
@@ -10,8 +9,9 @@ skill before starting work of that kind:
 
 | Skill | Use for |
 | --- | --- |
-| `godot-gdscript` | Writing or reviewing GDScript, world generation, scene wiring |
+| `godot-gdscript` | Writing or reviewing Godot 4.7 GDScript, scene wiring, headless verification |
 | `godot-tilemap` | `TileMapLayer`, `TileSet`, runtime `set_cell`, terrain autotiling |
+| `procedural-gen` | Seeded RNG, noise terrain/biomes, dungeon/cave/WFC layouts, loot tables, seed sweeps |
 | `code-design-style` | Design and style rules for any code change or review |
 | `create-plan` | Producing an implementation plan before changing code |
 | `systematic-debugging` | Diagnosing a bug before attempting a fix |
@@ -19,17 +19,17 @@ skill before starting work of that kind:
 
 ## Knowledge (wiki)
 
-Design notes that are not procedures live in `agents/wiki/` — open `agents/wiki/index.md`
-first (world generation, dual-grid rendering, items and inventory, player and controls, Godot
-knowledge sources, version pitfalls). Plain Markdown in the repository: every agent and teammate
-reads the same text from their own checkout, no server or account involved.
+Reusable Godot 4.7 reference material lives in `agents/wiki/` — open `agents/wiki/index.md`
+first (vetted Godot knowledge sources and 4.3 → 4.7 version pitfalls). Keep game-specific
+snapshots out of `agents/`; inspect the codebase directly for current game state.
 
 ## Project conventions
 
 - Godot 4.7, GDScript only; hard tabs, UTF-8, no trailing semicolons.
 - Type every boundary: parameters, return types, `@export`, `@onready`, members.
-- World generation owns its seeded `RandomNumberGenerator` / `FastNoiseLite`; never use global
-  `randf()` / `randi()` state. Keep generation logic pure and pass results to `DualGridManager`.
+- Own and seed explicit `RandomNumberGenerator` / `FastNoiseLite` instances in procedural
+  generation; never use global `randf()` / `randi()` state. Keep generation logic pure and
+  decoupled from rendering/scene-tree mutation.
 - Never hand-edit `.uid` or `.import` files.
 - One logical change per commit.
 - Verify headlessly before claiming a change works: `godot --headless --path . --import` after

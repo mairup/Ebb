@@ -1,7 +1,7 @@
 ---
 title: Godot version pitfalls (4.3 → 4.7)
 updated: 2026-12-01
-tags: [godot, gotchas, migration, ebb]
+tags: [godot, gotchas, migration]
 ---
 
 # Godot version pitfalls (4.3 → 4.7)
@@ -10,9 +10,9 @@ What changed per release in the systems a 2D survival game actually uses, plus t
 models still invent. Sources and tooling: [[godot-knowledge-sources]]. Verification recipe:
 `agents/skills/godot-gdscript`. Index: [[index]].
 
-The engine baseline for this project is 4.7 (`godot --version` reports
-`4.7.2.stable.official.ed1daf0bf` on the build host). Most Godot material in model training data
-predates 4.3, so the traps below are the common failure mode, not the exotic one.
+Baseline: **Godot 4.7** (verified against `4.7.2.stable.official.ed1daf0bf`). Most Godot material
+in model training data predates 4.3, so the traps below are the common failure mode, not the
+exotic one.
 
 ## Per release
 

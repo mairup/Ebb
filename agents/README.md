@@ -7,7 +7,7 @@ dot-folder: dot-folders stay private and gitignored in this project, so shared m
 ```
 agents/
   skills/<name>/SKILL.md   one skill per concern, Agent Skills format
-  wiki/                    design notes, open index.md first
+  wiki/                    reusable reference notes, open index.md first
 ```
 
 The repo-root `AGENTS.md` is the entry point: it names every skill, says when to read it, and
@@ -36,6 +36,8 @@ ln -s ../../agents/skills .agents/skills/shared
 - Portable: OS- and agent-agnostic. No hostnames, private paths, personal
   credentials, or agent-specific tool names — describe the capability, then name the tool only as
   a per-agent example.
+- Keep game-specific data out: skills and wiki pages hold reusable advice, engine gotchas, and
+  vetted references, not summaries of mutable game scripts or scenes.
 - Frontmatter is restricted to the spec fields (`name`, `description`, `license`, `metadata`);
   loaders that validate strictly reject unknown top-level keys.
 - One skill per concern, matching folder name. Supporting files (references, templates, scripts)
@@ -52,5 +54,6 @@ not carry).
 
 ## Wiki
 
-Design notes live in `agents/wiki/` as plain Markdown with an `index.md` — same discovery
-rules as skills, but for reading rather than doing. No build step, no server.
+Reusable reference material (engine pitfalls, vetted sources) lives in `agents/wiki/` as plain
+Markdown with an `index.md` — same discovery rules as skills, but for reading rather than doing.
+No build step, no server.

@@ -173,9 +173,8 @@ func _initialize() -> void:
 
 ## Related skills
 
-- `godot-gdscript` for GDScript style, typing and the functional-pipeline rules used in this project.
-- `../wiki/dual-grid-rendering.md` for how Ebb's dual-grid renderer drives `set_cell` per tier.
-- `../wiki/world-generation.md` for generating the cell layout these tiles draw.
+- `godot-gdscript` for GDScript style, typing and functional-pipeline rules.
+- `procedural-gen` for generating the terrain, biome, and dungeon grids these tiles draw.
 
 Upstream sibling skills in the same pack (not vendored here): `godot-physics` for collision
 layers/masks, `godot-2d-movement` for characters on these tiles, `create-game-assets` for the

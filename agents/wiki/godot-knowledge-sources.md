@@ -1,15 +1,15 @@
 ---
 title: Godot knowledge sources
 updated: 2026-12-01
-tags: [godot, research, sources, tooling, ebb]
+tags: [godot, research, sources, tooling]
 ---
 
 # Godot knowledge sources
 
-The vetted source list behind this project's agent setup: where to get version-exact API truth,
-which skill packs and reference codebases are worth reading, and what to keep out of an agent's
-context. Compiled from a November 2026 research pass over upstream sources; **treat every version
-claim as needing a check against the installed binary** (`godot --version`) before trusting it.
+Vetted Godot 4.7 reference sources: where to get version-exact API truth, which skill packs and
+reference codebases are worth reading, and what to keep out of an agent's context. Compiled from
+a November 2026 research pass over upstream sources; **treat every version claim as needing a
+check against the installed binary** (`godot --version`) before trusting it.
 Index: [[index]]. Version traps live in [[godot-version-pitfalls]].
 
 ## 1. API ground truth, offline
@@ -22,7 +22,7 @@ reference and can dump it:
 godot --headless --doctool ./doc-classes/          # writes doc/classes/*.xml
 ```
 
-**Measured on this build** (`4.7.2.stable.official.ed1daf0bf`, the release editor binary):
+**Measured on `4.7.2.stable.official.ed1daf0bf`** (the release editor binary):
 the dump writes 1076 XML files covering core classes plus modules and platform code, with correct
 names, member types, **default values**, method signatures, parameters and enum lists — but every
 `<description>` element comes out **empty**. So the local dump is the best source for *what the API
@@ -54,12 +54,12 @@ skills, burns the listing budget on metadata, and hands the agent contradictory 
 
 Pick **one** core ruleset — `awesome-gamedev-agent-skills` or `GodotPrompter`. Loading both gives
 conflicting conventions on signals, typing and scene structure. Avoid aggregators like
-`bgrenat/godot-game-dev-studio` (188 merged skills). What this repo actually vendors:
-`agents/skills/godot-tilemap/` plus hand-written rules for GDScript and code style.
+`bgrenat/godot-game-dev-studio` (188 merged skills).
 
-## 3. Reference codebases
+## 3. Reference codebases & algorithm guides
 
-Small, permissive, single-purpose GDScript projects read better than engines-inside-engines.
+Small, permissive, single-purpose GDScript projects and algorithm references read better than
+engines-inside-engines.
 
 ### Foundations
 
@@ -72,11 +72,12 @@ Small, permissive, single-purpose GDScript projects read better than engines-ins
 
 ### World generation
 
-| Repo | License | Use |
+| Source | License | Use |
 | --- | --- | --- |
+| [Red Blob Games — Making maps with noise functions](https://www.redblobgames.com/maps/terrain-from-noise/) | CC BY / Apache-2.0 code | Canonical guide to 2D noise terrain: frequency/wavelength, octaves, elevation redistribution (`pow`, ridges, terraces), elevation × moisture biome tables, island distance shaping, blue-noise/Poisson tree placement, and seamless tiling |
 | `gdquest-demos/godot-4-procedural-generation` | verify root LICENSE | keep only `godot4/`: `PersistentWorldGenerator` (deterministic world + saved deltas), `RandomWalker` (Spelunky-style chunk stitching), `WorldMap` (biomes, rivers), `BasicDungeonGenerator`; drop teaching-only timers, modernise `TileMap` → `TileMapLayer` |
 | `Portponky/better-terrain` | Unlicense | runtime autotiling for terraforming; `set_cells()` then `update_terrain_area()`; standard 47-tile blobs. Skip the C++ `better-terrain-gde` sibling |
-| `pablogila/TileMapDual` | MIT, 4.4+ | real-time dual grid: 47 tiles → 15 (6 with symmetry), logical world tiles separated from display tiles — the same idea as [[dual-grid-rendering]] |
+| `pablogila/TileMapDual` | MIT, 4.4+ | real-time dual grid: 47 tiles → 15 (6 with symmetry), logical world tiles separated from display tiles |
 | `udit/poisson-disc-sampling` | MIT, 4.2 | Bridson sampling for prop scatter with minimum spacing; pure `randf()` gives clumps |
 | `alexishachemi/godot-procgen` | MIT, 4.5 | BSP + Kruskal MST + cellular automata + flood-fill pruning behind one seeded RNG; keep `automaton_threads = 1` |
 | `AlexeyBond/godot-constraint-solving` | MIT | Wave Function Collapse on `TileMapLayer` with backtracking; overkill for open noise terrain |

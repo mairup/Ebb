@@ -30,7 +30,7 @@ and teammate reads the same text from their own checkout, no server or account i
 - World generation owns its seeded `RandomNumberGenerator` / `FastNoiseLite`; never use global
   `randf()` / `randi()` state. Keep generation logic pure and pass results to `DualGridManager`.
 - Never hand-edit `.uid` or `.import` files.
-- One logical change per commit; no agent self-attribution in code, comments, or commit messages.
+- One logical change per commit.
 - Verify headlessly before claiming a change works: `godot --headless --path . --import` after
   adding scripts or textures, then `godot --headless --path . --quit` (or `--quit-after N`) and
   grep the log for `SCRIPT ERROR` — Godot exits 0 even after runtime script errors.

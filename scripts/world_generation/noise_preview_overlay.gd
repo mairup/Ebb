@@ -1,7 +1,7 @@
 class_name NoisePreviewOverlay
 extends Node2D
 
-## Debug heatmap overlay that renders a configured [NoiseField] over loaded chunks.
+## Debug heatmap overlay that renders configured world-generation noise channels over loaded chunks.
 
 const OVERLAY_Z_INDEX := 0
 const OVERLAY_ALPHA := 0.78
@@ -158,7 +158,7 @@ func _build_chunk_texture(chunk_coord: Vector2i) -> ImageTexture:
 	var channel: String = get_active_channel()
 	var field: NoiseField = _streamer.generator.get_field(channel)
 	var chunk_tiles: int = _streamer.chunk_size
-	var values: PackedFloat32Array = field.sample_chunk(chunk_coord, chunk_tiles)
+	var values: PackedFloat32Array = _streamer.generator.sample_effective_chunk_field(channel, chunk_coord)
 	var low: Color = field.config.preview_low_color
 	var high: Color = field.config.preview_high_color
 

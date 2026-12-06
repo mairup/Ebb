@@ -1,7 +1,7 @@
 class_name ChunkGenerator
 extends RefCounted
 
-## GeneratesGenerates deterministicdeterministic chunk biome maps andand noisenoise-fieldfield samplessamples from a [WorldSeedWorldSeed] and [WorldGenConfigWorldGenConfig].
+## Generates deterministic chunk biome maps and noise-field samples from a [WorldSeed] and [WorldGenConfig].
 
 ## Default chunk edge length in tiles.
 const DEFAULT_CHUNK_SIZE := 16
@@ -13,6 +13,10 @@ var fill_biome: BiomeData.Biome
 
 var _fields: Dictionary[String, NoiseField] = {}
 var _channel_order: Array[String] = []
+var _elevation_field: NoiseField
+var _humidity_field: NoiseField
+var _temperature_field: NoiseField
+var _evil_field: NoiseField
 
 
 func _init(
@@ -45,6 +49,11 @@ func _init(
 			continue
 		_fields[field_cfg.channel] = NoiseField.new(field_cfg, world_seed)
 		_channel_order.append(field_cfg.channel)
+
+	_elevation_field = _fields.get(WorldGenConfig.ELEVATION_CHANNEL, null)
+	_humidity_field = _fields.get(WorldGenConfig.HUMIDITY_CHANNEL, null)
+	_temperature_field = _fields.get(WorldGenConfig.TEMPERATURE_CHANNEL, null)
+	_evil_field = _fields.get(WorldGenConfig.EVIL_CHANNEL, null)
 
 
 ## Converts a local pixel position in the tile grid to an integer tile coordinate.
@@ -106,7 +115,7 @@ func get_field(channel: String) -> NoiseField:
 	return _fields.get(channel, null)
 
 
-## Samples the named noise field in `[code]0.0..1.0[/code]` at [param tile_coord].
+## Samples the raw named noise field in `[code]0.0..1.0[/code]` at [param tile_coord].
 func sample_field(channel: String, tile_coord: Vector2i) -> float:
 	var field: NoiseField = _fields.get(channel, null)
 	if field == null:
@@ -115,7 +124,7 @@ func sample_field(channel: String, tile_coord: Vector2i) -> float:
 	return field.sample(tile_coord)
 
 
-## Samples all tiles in [param chunk_coord] for [param channel] as a row-major array.
+## Samples all tiles in [param chunk_coord] for the raw [param channel] as a row-major array.
 func sample_chunk_field(channel: String, chunk_coord: Vector2i) -> PackedFloat32Array:
 	var field: NoiseField = _fields.get(channel, null)
 	if field == null:
@@ -124,12 +133,115 @@ func sample_chunk_field(channel: String, chunk_coord: Vector2i) -> PackedFloat32
 	return field.sample_chunk(chunk_coord, chunk_size)
 
 
-## Samples the biome at [param[param _tile_coord]_tile_coord].
-func sample_biome(_tile_coord: Vector2i) -> BiomeData.Biome:
-	return fill_biome
+## Samples humidity boosted smoothly near [member WorldGenConfig.spawn_origin] for a lush map center
+## and scaled down multiplicatively by [member WorldGenConfig.EVIL_CHANNEL] so high-evil zones stay arid.
+func sample_effective_humidity(tile_coord: Vector2i) -> float:
+	var evil: float = _evil_field.sample(tile_coord) if _evil_field != null else 0.0
+	return _compute_effective_humidity(tile_coord, evil)
 
 
-## Generates allall tilestiles in [param chunk_coord] as a map fromfrom tile coordinatecoordinate to [enum BiomeData.Biome][enum BiomeData.Biome].
+## Samples temperature moderated toward mild 0.5 near [member WorldGenConfig.spawn_origin]
+## and pushed toward cold (0.0) and hot (1.0) extremes by [member WorldGenConfig.EVIL_CHANNEL].
+func sample_effective_temperature(tile_coord: Vector2i) -> float:
+	if _temperature_field == null:
+		return 0.0
+	var temperature: float = _temperature_field.sample(tile_coord)
+	var center_weight: float = _sample_center_weight(tile_coord)
+	if center_weight > 0.0 and config.spawn_temperature_moderation > 0.0:
+		temperature = lerpf(temperature, 0.5, center_weight * config.spawn_temperature_moderation)
+	if _evil_field == null:
+		return temperature
+	var evil: float = _evil_field.sample(tile_coord)
+	if is_zero_approx(evil):
+		return temperature
+	var contrast: float = evil * config.evil_temperature_contrast
+	if contrast < 0.01:
+		return temperature
+	var centered: float = (temperature - 0.5) * 2.0
+	return clampf(0.5 + 0.5 * tanh(contrast * centered) / tanh(contrast), 0.0, 1.0)
+
+
+## Samples elevation modulated primarily by effective humidity, with gentle eerie shoreline/micro-detail
+## from [member WorldGenConfig.EVIL_CHANNEL]: low humidity lifts the big-scale base; high humidity lowers
+## the big-scale base and boosts detail; evil dries humidity proportionally and adds subtle high-frequency
+## weirdness without driving extra lake spawns.
+func sample_effective_elevation(tile_coord: Vector2i) -> float:
+	if _elevation_field == null:
+		return 0.0
+
+	var base_offset: float = 0.0
+	var detail_scale: float = 1.0
+	var detail_floor: float = 0.0
+	var external_detail_scale: float = 0.0
+	var evil: float = _evil_field.sample(tile_coord) if _evil_field != null else 0.0
+
+	if _humidity_field != null:
+		var humidity: float = _compute_effective_humidity(tile_coord, evil)
+		var span: float = config.humidity_range.y - config.humidity_range.x
+		var h_norm: float = clampf((humidity - config.humidity_range.x) / span, 0.0, 1.0) if span > 0.0 else 0.5
+		var dryness: float = clampf((0.5 - h_norm) * 2.0, 0.0, 1.0)
+		var wetness: float = clampf((h_norm - 0.5) * 2.0, 0.0, 1.0)
+		base_offset = dryness * config.humidity_dry_base_lift - wetness * config.humidity_wet_base_drop
+		detail_scale *= lerpf(1.0, config.humidity_wet_detail_scale, wetness)
+
+	if _evil_field != null:
+		detail_scale *= lerpf(config.evil_detail_range.x, config.evil_detail_range.y, evil)
+		detail_floor = evil * config.evil_shore_weirdness
+		external_detail_scale = evil * config.evil_micro_detail_scale
+
+	return _elevation_field.sample(tile_coord, base_offset, detail_scale, detail_floor, external_detail_scale)
+
+
+## Samples the effective (cross-field modulated) value for [param channel] at [param tile_coord].
+func sample_effective_field(channel: String, tile_coord: Vector2i) -> float:
+	match channel:
+		WorldGenConfig.ELEVATION_CHANNEL:
+			return sample_effective_elevation(tile_coord)
+		WorldGenConfig.HUMIDITY_CHANNEL:
+			return sample_effective_humidity(tile_coord)
+		WorldGenConfig.TEMPERATURE_CHANNEL:
+			return sample_effective_temperature(tile_coord)
+		_:
+			return sample_field(channel, tile_coord)
+
+
+## Samples all tiles in [param chunk_coord] for the effective (cross-field modulated) [param channel].
+func sample_effective_chunk_field(channel: String, chunk_coord: Vector2i) -> PackedFloat32Array:
+	if not _fields.has(channel):
+		push_error("ChunkGenerator.sample_effective_chunk_field: unknown noise field channel '%s'; returning empty array." % channel)
+		return PackedFloat32Array()
+	if (
+		channel != WorldGenConfig.ELEVATION_CHANNEL
+		and channel != WorldGenConfig.HUMIDITY_CHANNEL
+		and channel != WorldGenConfig.TEMPERATURE_CHANNEL
+	):
+		return sample_chunk_field(channel, chunk_coord)
+
+	var origin: Vector2i = chunk_origin_tile(chunk_coord, chunk_size)
+	var values := PackedFloat32Array()
+	values.resize(chunk_size * chunk_size)
+	var index: int = 0
+	for dy: int in chunk_size:
+		var tile_y: int = origin.y + dy
+		for dx: int in chunk_size:
+			values[index] = sample_effective_field(channel, Vector2i(origin.x + dx, tile_y))
+			index += 1
+	return values
+
+
+## Samples the biome at [param tile_coord].
+## Tiles with modulated elevation below [member WorldGenConfig.elevation_threshold] become water;
+## others are grass. Effective humidity and temperature are ready for future biome selection.
+func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
+	if _elevation_field == null:
+		return fill_biome
+	var elevation: float = sample_effective_elevation(tile_coord)
+	if elevation < config.elevation_threshold:
+		return BiomeData.Biome.WATER
+	return BiomeData.Biome.GRASS
+
+
+## Generates all tiles in [param chunk_coord] as a map from tile coordinate to [enum BiomeData.Biome].
 func generate_chunk(chunk_coord: Vector2i) -> Dictionary[Vector2i, BiomeData.Biome]:
 	var origin: Vector2i = chunk_origin_tile(chunk_coord, chunk_size)
 	var cells: Dictionary[Vector2i, BiomeData.Biome] = {}
@@ -139,3 +251,24 @@ func generate_chunk(chunk_coord: Vector2i) -> Dictionary[Vector2i, BiomeData.Bio
 			var tile_coord := Vector2i(origin.x + dx, tile_y)
 			cells[tile_coord] = sample_biome(tile_coord)
 	return cells
+
+
+func _sample_center_weight(tile_coord: Vector2i) -> float:
+	if config.spawn_lush_radius <= 0.0:
+		return 0.0
+	var dx: float = float(tile_coord.x) - config.spawn_origin.x
+	var dy: float = float(tile_coord.y) - config.spawn_origin.y
+	var dist: float = sqrt(dx * dx + dy * dy)
+	return 1.0 - smoothstep(0.0, config.spawn_lush_radius, dist)
+
+
+func _compute_effective_humidity(tile_coord: Vector2i, evil: float) -> float:
+	if _humidity_field == null:
+		return 0.0
+	var humidity: float = _humidity_field.sample(tile_coord)
+	var center_weight: float = _sample_center_weight(tile_coord)
+	if center_weight > 0.0 and config.spawn_humidity_boost > 0.0:
+		humidity = lerpf(humidity, 1.0, center_weight * config.spawn_humidity_boost)
+	if _evil_field != null:
+		humidity *= lerpf(1.0, config.evil_humidity_scale, evil)
+	return clampf(humidity, 0.0, 1.0)

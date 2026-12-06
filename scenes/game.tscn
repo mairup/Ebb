@@ -78,10 +78,11 @@ process_callback = 0
 position_smoothing_enabled = true
 position_smoothing_speed = 20.0
 
-[node name="WorldStreamer" type="Node2D" parent="." unique_id=705064093 node_paths=PackedStringArray("dual_grid", "target")]
+[node name="WorldStreamer" type="Node2D" parent="." unique_id=705064093 node_paths=PackedStringArray("dual_grid", "target", "camera")]
 script = ExtResource("4_lbhrr")
 dual_grid = NodePath("DualGridManager")
 target = NodePath("../Player")
+camera = NodePath("../Player/Camera2D")
 
 [node name="DualGridManager" type="Node2D" parent="WorldStreamer" unique_id=654391212]
 script = ExtResource("2_lnu2h")

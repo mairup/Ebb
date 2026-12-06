@@ -7,13 +7,19 @@ extends Node2D
 const DEFAULT_LOAD_RADIUS := Vector2i(2, 2)
 ## Default extra chunk margin retained beyond [member load_radius] before unloading.
 const DEFAULT_UNLOAD_MARGIN := 1
+## Default zoomed-out camera scale for F4 overview mode (0.25 = 4x wider/taller view, 16x area).
+const DEFAULT_OVERVIEW_ZOOM: float = 0.25
+## Minimum allowed overview zoom to keep expanded chunk counts bounded.
+const MIN_OVERVIEW_ZOOM: float = 0.1
 
 signal chunk_loaded(chunk_coord: Vector2i)
 signal chunk_unloaded(chunk_coord: Vector2i)
 signal current_chunk_changed(chunk_coord: Vector2i)
+signal overview_mode_changed(enabled: bool)
 
 @export var dual_grid: DualGridManager
 @export var target: Node2D
+@export var camera: Camera2D
 @export var config: WorldGenConfig
 @export var seed_value: int = 0
 @export var use_random_seed: bool = false
@@ -26,8 +32,18 @@ signal current_chunk_changed(chunk_coord: Vector2i)
 		show_debug_grid = value
 		if _grid_overlay != null:
 			_grid_overlay.visible = show_debug_grid
+@export var overview_mode: bool = false:
+	set(value):
+		if value == overview_mode:
+			return
+		overview_mode = value
+		if _initialized:
+			_apply_overview_mode()
+			overview_mode_changed.emit(overview_mode)
+@export_range(0.1, 1.0, 0.05) var overview_zoom: float = DEFAULT_OVERVIEW_ZOOM
 @export var debug_grid_toggle_key: Key = KEY_F1
 @export var noise_preview_toggle_key: Key = KEY_F2
+@export var overview_toggle_key: Key = KEY_F4
 
 var world_seed: WorldSeed
 var generator: ChunkGenerator
@@ -37,6 +53,8 @@ var _current_chunk: Vector2i = Vector2i.ZERO
 var _initialized: bool = false
 var _grid_overlay: ChunkGridOverlay
 var _noise_preview_overlay: NoisePreviewOverlay
+var _normal_camera_zoom: Vector2 = Vector2.ONE
+var _has_saved_camera_zoom: bool = false
 
 
 func _ready() -> void:
@@ -50,6 +68,7 @@ func _ready() -> void:
 	chunk_size = maxi(chunk_size, 1)
 	load_radius = Vector2i(maxi(load_radius.x, 0), maxi(load_radius.y, 0))
 	unload_margin = maxi(unload_margin, 0)
+	overview_zoom = clampf(overview_zoom, MIN_OVERVIEW_ZOOM, 1.0)
 
 	world_seed = WorldSeed.random() if use_random_seed else WorldSeed.new(seed_value)
 	seed_value = world_seed.master_seed
@@ -65,6 +84,8 @@ func _ready() -> void:
 	_grid_overlay.setup(self)
 
 	_current_chunk = _get_target_chunk()
+	if overview_mode:
+		_apply_overview_camera_zoom()
 	_sync_chunks_around(_current_chunk)
 	current_chunk_changed.emit(_current_chunk)
 	_initialized = true
@@ -87,14 +108,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key_event := event as InputEventKey
 		if debug_grid_toggle_key != KEY_NONE and key_event.keycode == debug_grid_toggle_key:
 			show_debug_grid = not show_debug_grid
-			var viewport: Viewport = get_viewport()
-			if viewport != null:
-				viewport.set_input_as_handled()
+			_mark_input_handled()
 		elif noise_preview_toggle_key != KEY_NONE and key_event.keycode == noise_preview_toggle_key and _noise_preview_overlay != null:
 			_noise_preview_overlay.cycle_channel()
-			var viewport: Viewport = get_viewport()
-			if viewport != null:
-				viewport.set_input_as_handled()
+			_mark_input_handled()
+		elif overview_toggle_key != KEY_NONE and key_event.keycode == overview_toggle_key:
+			overview_mode = not overview_mode
+			_mark_input_handled()
 
 
 ## Returns the chunk coordinates currently loaded in memory.
@@ -110,11 +130,71 @@ func get_current_chunk() -> Vector2i:
 	return _current_chunk
 
 
+## Returns the active chunk load radius (expanded automatically while [member overview_mode] is enabled).
+func get_effective_load_radius() -> Vector2i:
+	return _effective_load_radius()
+
+
 ## Returns the currently previewed noise channel name, or [code]""[/code] when hidden.
 func get_active_noise_preview_channel() -> String:
 	if _noise_preview_overlay == null:
 		return ""
 	return _noise_preview_overlay.get_active_channel()
+
+
+func _mark_input_handled() -> void:
+	var viewport: Viewport = get_viewport()
+	if viewport != null:
+		viewport.set_input_as_handled()
+
+
+func _resolve_camera() -> Camera2D:
+	if camera != null:
+		return camera
+	var viewport: Viewport = get_viewport()
+	if viewport != null:
+		return viewport.get_camera_2d()
+	return null
+
+
+func _apply_overview_camera_zoom() -> void:
+	var cam: Camera2D = _resolve_camera()
+	if cam == null:
+		return
+	if overview_mode:
+		if not _has_saved_camera_zoom:
+			_normal_camera_zoom = cam.zoom
+			_has_saved_camera_zoom = true
+		var clamped_zoom: float = clampf(overview_zoom, MIN_OVERVIEW_ZOOM, 1.0)
+		cam.zoom = Vector2(clamped_zoom, clamped_zoom)
+	elif _has_saved_camera_zoom:
+		cam.zoom = _normal_camera_zoom
+		_has_saved_camera_zoom = false
+
+
+func _apply_overview_mode() -> void:
+	_apply_overview_camera_zoom()
+	# Trim chunks immediately when leaving overview mode so extra overview chunks don't linger.
+	_sync_chunks_around(_current_chunk, not overview_mode)
+
+
+func _effective_load_radius() -> Vector2i:
+	if not overview_mode:
+		return load_radius
+	var cam: Camera2D = _resolve_camera()
+	var viewport: Viewport = get_viewport()
+	if cam == null or viewport == null or cam.zoom.x <= 0.0 or cam.zoom.y <= 0.0:
+		return load_radius
+	var view_world_px: Vector2 = viewport.get_visible_rect().size / cam.zoom
+	var chunk_px := Vector2(
+		float(chunk_size * dual_grid.tile_set.tile_size.x),
+		float(chunk_size * dual_grid.tile_set.tile_size.y)
+	)
+	# Half the zoomed-out viewport in chunks, plus 1 chunk of margin for player offset
+	# inside the current chunk and camera smoothing lag.
+	var needed_x: int = ceili(view_world_px.x / (2.0 * chunk_px.x)) + 1
+	var needed_y: int = ceili(view_world_px.y / (2.0 * chunk_px.y)) + 1
+	return Vector2i(maxi(load_radius.x, needed_x), maxi(load_radius.y, needed_y))
 
 
 func _get_target_chunk() -> Vector2i:
@@ -123,8 +203,10 @@ func _get_target_chunk() -> Vector2i:
 	return ChunkGenerator.tile_to_chunk(tile_coord, chunk_size)
 
 
-func _sync_chunks_around(center_chunk: Vector2i) -> void:
-	var unload_limit := Vector2i(load_radius.x + unload_margin, load_radius.y + unload_margin)
+func _sync_chunks_around(center_chunk: Vector2i, immediate_unload: bool = false) -> void:
+	var active_radius: Vector2i = _effective_load_radius()
+	var margin: int = 0 if immediate_unload else unload_margin
+	var unload_limit := Vector2i(active_radius.x + margin, active_radius.y + margin)
 	var to_unload: Array[Vector2i] = []
 	for loaded_coord: Vector2i in _loaded_chunks:
 		var delta: Vector2i = (loaded_coord - center_chunk).abs()
@@ -134,8 +216,8 @@ func _sync_chunks_around(center_chunk: Vector2i) -> void:
 	for chunk_coord: Vector2i in to_unload:
 		_unload_chunk(chunk_coord)
 
-	for dy: int in range(-load_radius.y, load_radius.y + 1):
-		for dx: int in range(-load_radius.x, load_radius.x + 1):
+	for dy: int in range(-active_radius.y, active_radius.y + 1):
+		for dx: int in range(-active_radius.x, active_radius.x + 1):
 			var chunk_coord := Vector2i(center_chunk.x + dx, center_chunk.y + dy)
 			if not _loaded_chunks.has(chunk_coord):
 				_load_chunk(chunk_coord)

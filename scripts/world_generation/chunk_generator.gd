@@ -229,16 +229,29 @@ func sample_effective_chunk_field(channel: String, chunk_coord: Vector2i) -> Pac
 	return values
 
 
-## Samples the biome at [param tile_coord].
-## Tiles with modulated elevation below [member WorldGenConfig.elevation_threshold] become water;
-## others are grass. Effective humidity and temperature are ready for future biome selection.
+## Samples the expedition surface, reserving a dry approach around the trail
+## before applying the existing elevation and climate model to the backcountry.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
-	if _elevation_field == null:
-		return fill_biome
-	var elevation: float = sample_effective_elevation(tile_coord)
-	if elevation < config.elevation_threshold:
-		return BiomeData.Biome.WATER
-	return BiomeData.Biome.GRASS
+	var at: Vector2 = (Vector2(tile_coord) + Vector2(0.5, 0.5)) * ExpeditionRoute.TILE_SIZE
+	var region: int = ExpeditionRoute.region_at(at, world_seed.master_seed)
+	var offset: float = at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed)
+	var trail_distance: float = absf(offset)
+	if trail_distance < 80.0 + 14.0 * sin(at.x / 135.0):
+		return BiomeData.TRAILS[region]
+	if region == 4 and trail_distance > 225.0:
+		# Black crust and orange fissures are visible from the final trail on every seed.
+		var phase: float = float(world_seed.master_seed & 255) * TAU / 256.0
+		var wave: float = sin(at.x / 320.0 + phase)
+		var rift: float = -390.0 + 98.0 * wave if offset < 0.0 else 510.0 + 160.0 * sin(at.x / 475.0 - phase)
+		var width: float = 63.0 + 38.0 * sin(at.x / 150.0 + phase)
+		var rim_distance: float = absf(offset - rift) - width
+		if rim_distance < 0.0:
+			return BiomeData.Biome.MOLTEN
+		if rim_distance < 54.0:
+			return BiomeData.Biome.CINDER
+	if trail_distance > 225.0 and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold:
+		return BiomeData.Biome.MOLTEN if region == 4 else BiomeData.Biome.WATER
+	return fill_biome if region == 0 else BiomeData.LAND[region]
 
 
 ## Generates all tiles in [param chunk_coord] as a map from tile coordinate to [enum BiomeData.Biome].

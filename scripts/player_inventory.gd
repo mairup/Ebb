@@ -1,53 +1,85 @@
 class_name PlayerInventory
 extends Node
 
-var inventory_ui
-const MAX_SLOTS = 5
+signal changed
+signal collected(item: Item)
+
+const MAX_SLOTS: int = 5
 var inventory_array: Array[Item] = [null, null, null, null, null]
+var selected_slot: int = 0
 
 
 func add_item(item: Item) -> bool:
-	for i in inventory_array.size():
-		if inventory_array[i] == null:
-			inventory_array[i] = item
-			#update the inventory hotbar when a new item gets added
-			inventory_ui.update_inventory(i,item.item_ID)
-			return true
-	print("inventory is full") 
-	return false
-		
-	
-func drop_item(index: int, player_position: Vector2) -> void:
-	#retrive the item before delting it from the inventory
-	var item = inventory_array[index]
-	#before removing the item from the inventory, check if its already removed
-	if(inventory_array[index] != null):
+	var index: int = inventory_array.find(null)
+	if item == null or index == -1:
+		return false
+	inventory_array[index] = item
+	changed.emit()
+	collected.emit(item)
+	return true
+
+
+func select_item(index: int) -> void:
+	if index >= 0 and index < MAX_SLOTS and selected_slot != index:
+		selected_slot = index
+		changed.emit()
+
+
+func remove_item(index: int) -> void:
+	if index >= 0 and index < MAX_SLOTS and inventory_array[index] != null:
 		inventory_array[index] = null
-	#remove the icon from the hotbar
-	inventory_ui.remove_texture(index)
-	var item_scene = load(item.path_to_scene) as PackedScene
-	if(item_scene == null):
+		changed.emit()
+
+
+## A thief takes the first occupied slot starting at the selected slot and wrapping around.
+func take_for_thief() -> Item:
+	for offset: int in MAX_SLOTS:
+		var index: int = (selected_slot + offset) % MAX_SLOTS
+		var item: Item = inventory_array[index]
+		if item != null:
+			remove_item(index)
+			return item
+	return null
+
+
+## Places a named supply at a world-space position and returns its pickup node.
+func spawn_pickup(kind: StringName, world_position: Vector2) -> Area2D:
+	var item: Item = Item.supply(kind)
+	if item == null:
+		return null
+	return place_item(item, world_position)
+
+
+func drop_item(index: int, player_position: Vector2) -> void:
+	if index < 0 or index >= MAX_SLOTS or inventory_array[index] == null:
 		return
-	
-	var item_spawn = item_scene.instantiate()
-	#add offset so player does no immediately pick up the item
-	item_spawn.global_position = player_position + Vector2(0,-150)
-	get_tree().current_scene.add_child(item_spawn)
-		
+	if place_item(inventory_array[index], player_position + Vector2(0, 86)) != null:
+		remove_item(index)
+
 
 func throw_item(index: int, player_position: Vector2, mouse_position: Vector2) -> void:
-	var item = inventory_array[index]
-	if(inventory_array[index] != null):
-		inventory_array[index] = null
-	inventory_ui.remove_texture(index)
-	var item_throw_scene = load(item.path_to_scene) as PackedScene
-	if(item_throw_scene == null):
+	if index < 0 or index >= MAX_SLOTS or inventory_array[index] == null:
 		return
-	var item_throw_spawn = item_throw_scene.instantiate()
-	item_throw_spawn.global_position = player_position
-	get_tree().current_scene.add_child(item_throw_spawn)
-	var direction = (mouse_position - item_throw_spawn.global_position)
-	item_throw_spawn.throw(direction)
-	
-	
-	
+	var item: Item = inventory_array[index]
+	if not item.throwable:
+		return
+	var pickup: Area2D = place_item(item, player_position)
+	if pickup != null:
+		pickup.call("throw", player_position.direction_to(mouse_position))
+		remove_item(index)
+
+
+## Places the exact carried resource back into the world, preserving per-item data.
+func place_item(item: Item, world_position: Vector2) -> Area2D:
+	# The player's parent is the active world even while the main scene is still entering the tree.
+	var world := get_parent().get_parent() as Node2D
+	if world == null:
+		return null
+	var scene := load(item.path_to_scene) as PackedScene
+	if scene == null:
+		return null
+	var pickup := scene.instantiate() as Area2D
+	pickup.set("item", item)
+	pickup.position = world.to_local(world_position)
+	world.add_child(pickup)
+	return pickup

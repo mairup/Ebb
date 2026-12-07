@@ -3,43 +3,29 @@ extends Node2D
 
 @export var tile_set: TileSet
 
-const SOURCE := 0
-const BLOCK_COLS := 4
-const BLOCK_HEIGHT := 4
 const BASE_BIOME := BiomeData.Biome.GRASS
-const BASE_ATLAS := Vector2i(0, 7)  # solid opaque grass tile in tiles_sprite.png
-## Muted lake blue matching the sage grass palette in tiles_sprite.png.
-const WATER_TINT := Color(0.28, 0.54, 0.78, 1.0)
-
-# Add a biome here (and to BiomeData.Biome) and nothing else.
-# block = which 4-row block of the atlas, base = what it sits on.
-# Optional "tint" generates a runtime-recolored atlas source from that block.
-const BIOMES := {
-	BiomeData.Biome.WATER: {
-		"block": 0,
-		"base": BiomeData.Biome.GRASS,
-		"tint": WATER_TINT,
-	},
+# The team's white atlas block supplies a paintable mask for each corner combination.
+const WHITE_BLOCK := Vector2i(0, 4)
+const WHITE_VALUE: float = 222.0 / 255.0
+const NEIGHBOR_TO_ATLAS := [
+	Vector2i.ZERO, Vector2i(3, 3), Vector2i(0, 2), Vector2i(1, 2),
+	Vector2i(0, 0), Vector2i(3, 2), Vector2i(2, 3), Vector2i(3, 1),
+	Vector2i(1, 3), Vector2i(0, 1), Vector2i(1, 0), Vector2i(2, 2),
+	Vector2i(3, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(2, 1)
+]
+# Ground colors are intentionally quieter than enemies, blood shots and the beacon.
+const COLORS := {
+	BiomeData.Biome.GRASS: Color("#799373"), BiomeData.Biome.WATER: Color("#547c83"),
+	BiomeData.Biome.SWAMP: Color("#5e7d72"), BiomeData.Biome.ICE: Color("#bdcfd0"),
+	BiomeData.Biome.ROCKY: Color("#918982"), BiomeData.Biome.LAVA: Color("#75585d"),
+	BiomeData.Biome.CINDER: Color("#57464f"), BiomeData.Biome.MOLTEN: Color("#db774e"),
+	BiomeData.Biome.GRASS_TRAIL: Color("#a49d7f"),
+	BiomeData.Biome.SWAMP_TRAIL: Color("#898d75"), BiomeData.Biome.ICE_TRAIL: Color("#a6bac0"),
+	BiomeData.Biome.ROCKY_TRAIL: Color("#ae9d87"), BiomeData.Biome.LAVA_TRAIL: Color("#9b7770"),
 }
 
-# Bits: TL=1, TR=2, BL=4, BR=8
-const NEIGHBOR_TO_ATLAS := {
-	0b0001: Vector2i(3, 3), 0b0010: Vector2i(0, 2), 0b0011: Vector2i(1, 2),
-	0b0100: Vector2i(0, 0), 0b0101: Vector2i(3, 2), 0b0110: Vector2i(2, 3),
-	0b0111: Vector2i(3, 1), 0b1000: Vector2i(1, 3), 0b1001: Vector2i(0, 1),
-	0b1010: Vector2i(1, 0), 0b1011: Vector2i(2, 2), 0b1100: Vector2i(3, 0),
-	0b1101: Vector2i(2, 0), 0b1110: Vector2i(1, 1), 0b1111: Vector2i(2, 1),
-}
-
-var _world: Dictionary = {}           # Vector2i -> BiomeData.Biome
-var _layers: Array[TileMapLayer] = [] # index = tier
-var _tier_biomes: Array = []          # _tier_biomes[tier] = [biomes in that tier]
-var _fill: Dictionary = {}            # biome -> { biome: true, ... } counted as "filled"
-var _biome_source: Dictionary = {}    # biome -> TileSet source id
-var _biome_row_offset: Dictionary = {} # biome -> vertical atlas row offset
-var _runtime_tile_set: TileSet
-var _top_tier := 0
-var _initialized: bool = false
+var _world: Dictionary = {}
+var _layers: Array[TileMapLayer] = []
 
 
 func _ready() -> void:
@@ -47,177 +33,58 @@ func _ready() -> void:
 
 
 func _ensure_initialized() -> bool:
-	if _initialized:
+	if not _layers.is_empty():
 		return true
-	if tile_set == null:
-		push_error("DualGridManager requires tile_set to be assigned.")
+	if tile_set == null or not tile_set.has_source(0):
+		push_error("DualGridManager requires the terrain atlas.")
 		return false
-	if tile_set.tile_size.x <= 0 or tile_set.tile_size.y <= 0:
-		push_error("DualGridManager requires tile_set.tile_size to have positive dimensions (got %s)." % tile_set.tile_size)
-		return false
-
-	_build_biome_tables()
-	_runtime_tile_set = _build_runtime_tile_set()
-	var offset := -Vector2(tile_set.tile_size) / 2.0
-	for t: int in range(_top_tier + 1):
+	var team_atlas := tile_set.get_source(0) as TileSetAtlasSource
+	var atlas := TileSetAtlasSource.new()
+	atlas.texture = team_atlas.texture
+	atlas.texture_region_size = team_atlas.texture_region_size
+	var runtime_set := TileSet.new()
+	runtime_set.tile_size = tile_set.tile_size
+	runtime_set.add_source(atlas, 0)
+	for mask: int in range(1, 16):
+		var uv: Vector2i = NEIGHBOR_TO_ATLAS[mask] + WHITE_BLOCK
+		atlas.create_tile(uv)
+		for surface: int in COLORS:
+			var id: int = atlas.create_alternative_tile(uv, surface + 1)
+			var color: Color = COLORS[surface]
+			atlas.get_tile_data(uv, id).modulate = Color(color.r / WHITE_VALUE, color.g / WHITE_VALUE, color.b / WHITE_VALUE)
+	# Four sampled corners allow at most four distinct surfaces in one display cell.
+	for index: int in 4:
 		var layer := TileMapLayer.new()
-		layer.tile_set = _runtime_tile_set
-		layer.position = offset
-		add_child(layer)  # added in tier order, so higher tiers draw on top
-		move_child(layer, t)
+		layer.tile_set = runtime_set
+		layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		layer.collision_enabled = false
+		layer.navigation_enabled = false
+		layer.position = -Vector2(tile_set.tile_size) / 2.0
+		add_child(layer)
+		move_child(layer, index)
 		_layers.append(layer)
-	_initialized = true
 	return true
 
 
-func _build_biome_tables() -> void:
-	# Tier = depth in the base chain
-	var tiers := {}
-	_top_tier = 0
-	for b in BIOMES:
-		var t := 0
-		var cur: int = b
-		while cur != BASE_BIOME:
-			t += 1
-			cur = BIOMES[cur]["base"]
-		tiers[b] = t
-		_top_tier = max(_top_tier, t)
-
-	_tier_biomes.resize(_top_tier + 1)
-	for i in _tier_biomes.size():
-		_tier_biomes[i] = []
-	for b in BIOMES:
-		_tier_biomes[tiers[b]].append(b)
-
-	# Fill set: a biome plus everything that sits on it
-	for b in BIOMES:
-		_fill[b] = {}
-	for b in BIOMES:
-		var cur: int = b
-		while cur != BASE_BIOME:
-			_fill[cur][b] = true
-			cur = BIOMES[cur]["base"]
-
-
-func _build_runtime_tile_set() -> TileSet:
-	var runtime_set := tile_set.duplicate(false) as TileSet
-	var base_source := runtime_set.get_source(SOURCE) as TileSetAtlasSource
-	var base_image: Image = null
-	var ref_luminance: float = 0.5
-	if base_source != null and base_source.texture != null:
-		base_image = base_source.texture.get_image()
-		if base_image != null and base_image.is_compressed():
-			base_image.decompress()
-		if base_image != null:
-			ref_luminance = _sample_reference_luminance(base_image, tile_set.tile_size)
-
-	for b in BIOMES:
-		var cfg: Dictionary = BIOMES[b]
-		if cfg.has("tint") and base_image != null:
-			var tint: Color = cfg["tint"]
-			var block_index: int = cfg["block"]
-			var tinted_source: TileSetAtlasSource = _create_tinted_atlas_source(
-				base_image,
-				block_index,
-				tile_set.tile_size,
-				tint,
-				ref_luminance
-			)
-			var source_id: int = runtime_set.get_next_source_id()
-			runtime_set.add_source(tinted_source, source_id)
-			for atlas_coord: Vector2i in NEIGHBOR_TO_ATLAS.values():
-				tinted_source.create_tile(atlas_coord)
-			_biome_source[b] = source_id
-			_biome_row_offset[b] = 0
-		else:
-			_biome_source[b] = SOURCE
-			_biome_row_offset[b] = int(cfg["block"]) * BLOCK_HEIGHT
-
-	return runtime_set
-
-
-func _sample_reference_luminance(atlas_image: Image, cell_size: Vector2i) -> float:
-	var sample_x: int = BASE_ATLAS.x * cell_size.x + cell_size.x / 2
-	var sample_y: int = BASE_ATLAS.y * cell_size.y + cell_size.y / 2
-	if sample_x >= 0 and sample_x < atlas_image.get_width() and sample_y >= 0 and sample_y < atlas_image.get_height():
-		var px: Color = atlas_image.get_pixel(sample_x, sample_y)
-		if px.a > 0.0:
-			return maxf(px.get_luminance(), 0.05)
-	return 0.5
-
-
-func _create_tinted_atlas_source(
-	atlas_image: Image,
-	block_index: int,
-	cell_size: Vector2i,
-	tint: Color,
-	ref_luminance: float
-) -> TileSetAtlasSource:
-	var block_w: int = BLOCK_COLS * cell_size.x
-	var block_h: int = BLOCK_HEIGHT * cell_size.y
-	var region := Rect2i(0, block_index * block_h, block_w, block_h)
-	var block_img: Image = atlas_image.get_region(region)
-	if block_img.get_format() != Image.FORMAT_RGBA8:
-		block_img.convert(Image.FORMAT_RGBA8)
-
-	for y: int in block_h:
-		for x: int in block_w:
-			var px: Color = block_img.get_pixel(x, y)
-			if px.a <= 0.0:
-				continue
-			# Preserve relative shading from the land block while recoloring to the target tint.
-			var shade: float = clampf(px.get_luminance() / ref_luminance, 0.0, 1.5)
-			var recolored := Color(
-				clampf(tint.r * shade, 0.0, 1.0),
-				clampf(tint.g * shade, 0.0, 1.0),
-				clampf(tint.b * shade, 0.0, 1.0),
-				px.a
-			)
-			block_img.set_pixel(x, y, recolored)
-
-	var source := TileSetAtlasSource.new()
-	source.texture = ImageTexture.create_from_image(block_img)
-	source.texture_region_size = cell_size
-	return source
-
-
-# ---- Public API ----
-
-## Draws the whole world from scratch.
-##
-## Clears every layer, then draws tiles for all cells in [param world].
-## Cells missing from the dictionary are treated as [constant BASE_BIOME].
-##
-## [param world]: [Dictionary] mapping [Vector2i] cell positions (in tile units)
-## to [enum BiomeData.Biome] values.
-##
-## Example:
-## [codeblock]
-## var world := {
-##     Vector2i(0, 0): BiomeData.Biome.GRASS,
-##     Vector2i(1, 0): BiomeData.Biome.WATER,
-## }
-## dual_grid.render_world(world)
-## [/codeblock]
+## Draws all surfaces in [param world] from scratch.
 func render_world(world: Dictionary) -> void:
 	if not _ensure_initialized():
 		return
 	_world = world.duplicate()
-	for layer in _layers:
+	for layer: TileMapLayer in _layers:
 		layer.clear()
 	update_cells(world.keys())
 
 
-## Merges [param cells] into the rendered world and redraws only affected display cells.
+## Merges loaded cells and repaints affected corners, including chunk boundaries.
 func set_cells(cells: Dictionary) -> void:
 	if not _ensure_initialized():
 		return
-	for coord: Vector2i in cells:
-		_world[coord] = cells[coord]
+	_world.merge(cells, true)
 	update_cells(cells.keys())
 
 
-## Removes [param world_cells] from the rendered world and erases or redraws affected display cells.
+## Erases unloaded cells and repairs the border of surviving chunks.
 func erase_cells(world_cells: Array) -> void:
 	if not _ensure_initialized():
 		return
@@ -226,69 +93,41 @@ func erase_cells(world_cells: Array) -> void:
 	update_cells(world_cells)
 
 
-# Redraw only around these world cells (use this for chunks or changes later).
 func update_cells(world_cells: Array) -> void:
 	if not _ensure_initialized():
 		return
-	var todo := {}
-	for c in world_cells:
-		# A world cell touches 4 display cells
-		for o in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
-			todo[c + o] = true
-	for d in todo:
-		_render_cell(d)
+	var touched: Dictionary[Vector2i, bool] = {}
+	for cell: Vector2i in world_cells:
+		touched[cell] = true
+		touched[cell + Vector2i.RIGHT] = true
+		touched[cell + Vector2i.DOWN] = true
+		touched[cell + Vector2i.ONE] = true
+	for cell: Vector2i in touched:
+		_render_cell(cell)
 
 
-# ---- Internals ----
-
-func _biome_at(c: Vector2i) -> int:
-	return _world.get(c, BASE_BIOME)
-
-
-func _has_loaded_neighbor(d: Vector2i) -> bool:
-	return (
-		_world.has(d + Vector2i(-1, -1))
-		or _world.has(d + Vector2i(0, -1))
-		or _world.has(d + Vector2i(-1, 0))
-		or _world.has(d + Vector2i(0, 0))
-	)
-
-
-func _mask(d: Vector2i, biome: int) -> int:
-	var fill: Dictionary = _fill[biome]
-	var mask := 0
-	if _biome_at(d + Vector2i(-1, -1)) in fill: mask |= 1  # TL
-	if _biome_at(d + Vector2i( 0, -1)) in fill: mask |= 2  # TR
-	if _biome_at(d + Vector2i(-1,  0)) in fill: mask |= 4  # BL
-	if _biome_at(d + Vector2i( 0,  0)) in fill: mask |= 8  # BR
-	return mask
-
-
-func _render_cell(d: Vector2i) -> void:
-	if not _has_loaded_neighbor(d):
-		for layer: TileMapLayer in _layers:
-			layer.erase_cell(d)
-		return
-
-	var covered := false
-	for tier in range(_top_tier, 0, -1):
-		var layer := _layers[tier]
-		var drawn := false
-		if not covered:
-			for biome in _tier_biomes[tier]:
-				var mask := _mask(d, biome)
-				if mask != 0:
-					var source_id: int = _biome_source[biome]
-					var row_offset: int = _biome_row_offset[biome]
-					var atlas: Vector2i = NEIGHBOR_TO_ATLAS[mask] + Vector2i(0, row_offset)
-					layer.set_cell(d, source_id, atlas)
-					drawn = true
-					covered = mask == 0b1111
-					break
-		if not drawn:
-			layer.erase_cell(d)
-
-	if covered:
-		_layers[0].erase_cell(d)
+func _render_cell(cell: Vector2i) -> void:
+	var tl: int = _world.get(cell - Vector2i.ONE, -1)
+	var tr: int = _world.get(cell + Vector2i.UP, -1)
+	var bl: int = _world.get(cell + Vector2i.LEFT, -1)
+	var br: int = _world.get(cell, -1)
+	var count: int = 0
+	if tl == tr and tl == bl and tl == br:
+		if tl >= 0:
+			_layers[0].set_cell(cell, 0, NEIGHBOR_TO_ATLAS[15] + WHITE_BLOCK, tl + 1)
+			count = 1
 	else:
-		_layers[0].set_cell(d, SOURCE, BASE_ATLAS)
+		var masks: Dictionary[int, int] = {}
+		var bit: int = 1
+		for surface: int in [tl, tr, bl, br]:
+			var biome: int = BASE_BIOME if surface < 0 else surface
+			masks[biome] = masks.get(biome, 0) | bit
+			bit <<= 1
+		var biomes: Array[int] = masks.keys()
+		biomes.sort()
+		for biome: int in biomes:
+			var mask: int = 15 if count == 0 else masks[biome]
+			_layers[count].set_cell(cell, 0, NEIGHBOR_TO_ATLAS[mask] + WHITE_BLOCK, biome + 1)
+			count += 1
+	for index: int in range(count, _layers.size()):
+		_layers[index].erase_cell(cell)

@@ -4,7 +4,7 @@ extends Node2D
 ## Streams fixed-size chunks around [member target] and updates [member dual_grid].
 
 ## Default chunk radius loaded around [member target].
-const DEFAULT_LOAD_RADIUS := Vector2i(2, 2)
+const DEFAULT_LOAD_RADIUS := Vector2i(2, 1)
 ## Default extra chunk margin retained beyond [member load_radius] before unloading.
 const DEFAULT_UNLOAD_MARGIN := 1
 ## Default zoomed-out camera scale for F4 overview mode (0.25 = 4x wider/taller view, 16x area).
@@ -22,7 +22,7 @@ signal overview_mode_changed(enabled: bool)
 @export var camera: Camera2D
 @export var config: WorldGenConfig
 @export var seed_value: int = 0
-@export var use_random_seed: bool = false
+@export var use_random_seed: bool = true
 @export_range(1, 64, 1, "or_greater") var chunk_size: int = ChunkGenerator.DEFAULT_CHUNK_SIZE
 @export var load_radius: Vector2i = DEFAULT_LOAD_RADIUS
 @export_range(0, 16, 1, "or_greater") var unload_margin: int = DEFAULT_UNLOAD_MARGIN
@@ -49,6 +49,7 @@ var world_seed: WorldSeed
 var generator: ChunkGenerator
 
 var _loaded_chunks: Dictionary[Vector2i, bool] = {}
+var _scenery: Dictionary[Vector2i, ExpeditionScenery] = {}
 var _current_chunk: Vector2i = Vector2i.ZERO
 var _initialized: bool = false
 var _grid_overlay: ChunkGridOverlay
@@ -71,6 +72,10 @@ func _ready() -> void:
 	overview_zoom = clampf(overview_zoom, MIN_OVERVIEW_ZOOM, 1.0)
 
 	world_seed = WorldSeed.random() if use_random_seed else WorldSeed.new(seed_value)
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--seed=") and argument.trim_prefix("--seed=").is_valid_int():
+			world_seed = WorldSeed.new(argument.trim_prefix("--seed=").to_int())
+			break
 	seed_value = world_seed.master_seed
 	generator = ChunkGenerator.new(world_seed, chunk_size, fill_biome, config)
 
@@ -226,6 +231,11 @@ func _sync_chunks_around(center_chunk: Vector2i, immediate_unload: bool = false)
 func _load_chunk(chunk_coord: Vector2i) -> void:
 	var cells: Dictionary[Vector2i, BiomeData.Biome] = generator.generate_chunk(chunk_coord)
 	dual_grid.set_cells(cells)
+	var scenery := ExpeditionScenery.new()
+	scenery.setup(chunk_coord, generator, cells)
+	dual_grid.add_child(scenery)
+	dual_grid.move_child(scenery, _noise_preview_overlay.get_index())
+	_scenery[chunk_coord] = scenery
 	_loaded_chunks[chunk_coord] = true
 	chunk_loaded.emit(chunk_coord)
 
@@ -233,5 +243,7 @@ func _load_chunk(chunk_coord: Vector2i) -> void:
 func _unload_chunk(chunk_coord: Vector2i) -> void:
 	var coords: Array[Vector2i] = ChunkGenerator.chunk_tile_coords(chunk_coord, chunk_size)
 	dual_grid.erase_cells(coords)
+	_scenery[chunk_coord].queue_free()
+	_scenery.erase(chunk_coord)
 	_loaded_chunks.erase(chunk_coord)
 	chunk_unloaded.emit(chunk_coord)

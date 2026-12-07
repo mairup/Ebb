@@ -1,6 +1,6 @@
 # Agent guide — Ebb
 
-2D top-down survival game in Godot 4.7 (Forward Plus).
+2D top-down survival game in Godot 4.7 (GL Compatibility).
 
 ## Skills
 

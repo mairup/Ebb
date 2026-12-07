@@ -1,0 +1,264 @@
+extends Node2D
+
+signal projectile_requested(kind: StringName, origin: Vector2, direction: Vector2)
+signal strike(damage: float, knockback: Vector2, slow_seconds: float)
+signal snatch_requested
+
+const Art := preload("res://scripts/combat/enemy_art.gd")
+enum State { PURSUE, WINDUP, LUNGE, RECOVER, RETREAT }
+enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH }
+const ERUPTION_RADIUS := 88.0 # Leaves enough time to walk clear during the one-second windup.
+
+var kind: StringName
+var home: Vector2
+var health: float
+var max_health: float
+var hit_radius: float = 32.0
+var engaged: bool = false
+var art: Art
+var state: State = State.PURSUE
+var attack: Attack
+var walk_speed: float
+var reach: float
+var state_time: float = 0.0
+var windup: float
+var recovery: float
+var aimed_at: Vector2
+var direction: Vector2 = Vector2.RIGHT
+var rush_speed: float
+var rush_damage: float
+var boss_attack_count: int = 0
+var animation_clock: float = 0.0
+var stolen_item: Item
+var retreat_goal: Vector2
+
+
+## Uses playtest values in multiples of the base 18-damage blood shot.
+func configure(enemy_kind: StringName) -> bool:
+	kind = enemy_kind
+	match kind:
+		&"wolf", &"arctic_wolf", &"rocky_wolf":
+			attack = Attack.BITE
+			max_health = 36.0 if kind == &"wolf" else 54.0
+			walk_speed = 220.0
+			reach = 115.0
+			windup = 0.35
+			recovery = 0.90
+			rush_speed = 540.0
+			rush_damage = 8.0 if kind == &"wolf" else 10.0
+		&"spider", &"arctic_spider", &"rocky_spider":
+			attack = Attack.WEB
+			max_health = 36.0 if kind == &"spider" else 54.0
+			walk_speed = 105.0
+			reach = 490.0
+			windup = 0.65
+			recovery = 1.65
+		&"marsh_flower":
+			attack = Attack.THORN
+			max_health = 54.0
+			walk_speed = 0.0
+			reach = 455.0
+			windup = 0.7
+			recovery = 1.45
+		&"ice_spirit":
+			attack = Attack.CHILL
+			max_health = 36.0
+			walk_speed = 205.0
+			reach = 170.0
+			windup = 0.5
+			recovery = 1.10
+			rush_speed = 620.0
+			rush_damage = 5.0
+			hit_radius = 26.0
+		&"rock_beetle":
+			attack = Attack.CHARGE
+			max_health = 72.0
+			walk_speed = 175.0
+			reach = 230.0
+			windup = 0.72
+			recovery = 1.25
+			rush_speed = 710.0
+			rush_damage = 10.0
+		&"dwarf_thief":
+			attack = Attack.SNATCH
+			max_health = 54.0
+			walk_speed = 230.0
+			reach = 100.0
+			windup = 0.4
+			recovery = 1.0
+			rush_speed = 480.0
+		&"lava_golem":
+			attack = Attack.MAGMA
+			max_health = 216.0
+			walk_speed = 110.0
+			reach = 610.0
+			windup = 0.9
+			recovery = 1.35
+			hit_radius = 55.0
+		_:
+			return false
+	health = max_health
+	z_index = 5
+	art = Art.new()
+	art.kind = kind
+	add_child(art)
+	return true
+
+
+func advance(delta: float, target: Vector2) -> void:
+	engaged = true
+	animation_clock += delta
+	art.flash = maxf(0.0, art.flash - delta)
+	var offset: Vector2 = target - global_position
+	var moved: bool = false
+	state_time = maxf(0.0, state_time - delta)
+	match state:
+		State.PURSUE:
+			if offset.length_squared() <= reach * reach:
+				_begin_windup(target)
+			else:
+				global_position += offset.normalized() * walk_speed * delta
+				moved = walk_speed > 0.0
+			if absf(offset.x) > 4.0:
+				art.facing_left = offset.x < 0.0
+		State.WINDUP:
+			if state_time <= 0.0:
+				_release(target)
+		State.LUNGE:
+			var start: Vector2 = global_position
+			global_position += direction * rush_speed * delta
+			var contact: Vector2 = Geometry2D.get_closest_point_to_segment(target, start, global_position)
+			if contact.distance_squared_to(target) <= (hit_radius + 22.0) ** 2:
+				_recover()
+				if attack == Attack.SNATCH:
+					snatch_requested.emit()
+				else:
+					var shove: Vector2 = direction * 360.0 if attack == Attack.CHARGE else Vector2.ZERO
+					strike.emit(rush_damage, shove, 1.5 if attack == Attack.CHILL else 0.0)
+			elif state_time <= 0.0:
+				_recover()
+			moved = true
+		State.RECOVER:
+			if state_time <= 0.0:
+				state = State.PURSUE
+		State.RETREAT:
+			moved = not global_position.is_equal_approx(retreat_goal)
+			global_position = global_position.move_toward(retreat_goal, walk_speed * delta)
+	art.moving = moved
+	art.clock = animation_clock
+	art.tensing = state == State.WINDUP
+	art.queue_redraw()
+	queue_redraw()
+
+
+## Abandons an interrupted attack before returning to the spawn point.
+func disengage(delta: float) -> void:
+	if stolen_item != null:
+		# The thief stays within one screen of where the player lost the item.
+		advance(delta, retreat_goal)
+		engaged = not global_position.is_equal_approx(retreat_goal)
+		return
+	state = State.PURSUE
+	art.tensing = false
+	art.flash = 0.0
+	global_position = global_position.move_toward(home, maxf(100.0, walk_speed) * delta)
+	if global_position.is_equal_approx(home):
+		engaged = false
+	art.moving = false
+	art.queue_redraw()
+	queue_redraw()
+
+
+func flee_with(item: Item, victim_center: Vector2) -> void:
+	stolen_item = item
+	state = State.RETREAT
+	var away: Vector2 = victim_center.direction_to(global_position)
+	if away.is_zero_approx():
+		away = -direction
+	retreat_goal = global_position + away * 300.0
+	art.facing_left = away.x < 0.0
+	queue_redraw()
+
+
+func take_damage(amount: float) -> void:
+	health = maxf(0.0, health - amount)
+	art.flash = 0.13
+	art.queue_redraw()
+	queue_redraw()
+
+
+func _begin_windup(target: Vector2) -> void:
+	if kind == &"lava_golem":
+		# Alternate the targeted ground strike with a fan of slow magma shots.
+		attack = Attack.MAGMA if boss_attack_count % 2 == 0 else Attack.ERUPTION
+		boss_attack_count += 1
+		windup = 1.05 if attack == Attack.ERUPTION else 0.76
+	state = State.WINDUP
+	state_time = windup
+	aimed_at = target
+	direction = global_position.direction_to(target)
+	if direction.is_zero_approx():
+		direction = Vector2.RIGHT
+
+
+func _release(target: Vector2) -> void:
+	match attack:
+		Attack.BITE, Attack.CHILL, Attack.CHARGE, Attack.SNATCH:
+			state = State.LUNGE
+			state_time = (global_position.distance_to(aimed_at) + 52.0) / rush_speed
+			return
+		Attack.WEB, Attack.THORN:
+			var shot_kind: StringName = &"web" if attack == Attack.WEB else &"thorn"
+			if attack == Attack.WEB and kind != &"spider":
+				shot_kind = &"heavy_web"
+			projectile_requested.emit(shot_kind, global_position + direction * hit_radius, direction)
+		Attack.MAGMA:
+			for spread: float in [-0.23, 0.0, 0.23]:
+				var heading: Vector2 = direction.rotated(spread)
+				projectile_requested.emit(&"magma", global_position + heading * hit_radius, heading)
+		Attack.ERUPTION:
+			if aimed_at.distance_squared_to(target) <= ERUPTION_RADIUS * ERUPTION_RADIUS:
+				strike.emit(15.0, direction * 200.0, 0.0)
+	_recover()
+
+
+func _recover() -> void:
+	state = State.RECOVER
+	state_time = recovery
+
+
+func _draw() -> void:
+	if art == null:
+		return
+	if state == State.WINDUP:
+		var progress: float = 1.0 - state_time / windup
+		var alert := Color("#ffe39a")
+		if attack == Attack.ERUPTION:
+			var mark := to_local(aimed_at)
+			draw_circle(mark, ERUPTION_RADIUS, Color(0.5, 0.14, 0.06, 0.32))
+			draw_arc(mark, ERUPTION_RADIUS, 0, TAU, 48, alert, 4)
+			draw_arc(mark, maxf(2.0, ERUPTION_RADIUS * (1 - progress)), 0, TAU, 48, Color("#ff7750"), 3)
+		else:
+			draw_arc(Vector2.ZERO, hit_radius + 9.0, -PI / 2, -PI / 2 + TAU * progress, 36, alert, 4)
+			var line_end: float = minf(reach, global_position.distance_to(aimed_at))
+			draw_dashed_line(direction * hit_radius, direction * line_end, Color(1.0, 0.82, 0.60, 0.6), 2, 9)
+	elif attack == Attack.ERUPTION and state == State.RECOVER and state_time > recovery - 0.36:
+		var mark := to_local(aimed_at)
+		var fade := Color("#ffac53")
+		fade.a = 1.0 - (recovery - state_time) / 0.36
+		for i: int in 8:
+			var p: Vector2 = mark + Vector2.RIGHT.rotated(TAU * i / 8) * 55.0
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-14, 3), p + Vector2(6, -42), p + Vector2(15, 3)]), fade)
+	if health < max_health or (kind == &"lava_golem" and engaged):
+		var width: float = 104.0 if kind == &"lava_golem" else 46.0
+		var bar_pos := Vector2(-width * 0.5, -hit_radius - 27.0)
+		draw_rect(Rect2(bar_pos - Vector2(2, 2), Vector2(width + 4, 9)), Color("#1e2730"))
+		draw_rect(Rect2(bar_pos, Vector2(width * health / max_health, 5)), Color("#ff8b6f"))
+	if stolen_item != null:
+		var marker := Vector2(0, -hit_radius - 48.0)
+		draw_circle(marker, 17.0, Color("#24332f"))
+		draw_arc(marker, 17.0, 0.0, TAU, 28, Color("#f4cd76"), 2.5, true)
+		var icon: Texture2D = ItemIcons.get_icon(stolen_item.item_ID)
+		if icon != null:
+			var fitted: Vector2 = icon.get_size() * (27.0 / maxf(icon.get_width(), icon.get_height()))
+			draw_texture_rect(icon, Rect2(marker - fitted * 0.5, fitted), false)

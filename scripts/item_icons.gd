@@ -1,21 +1,31 @@
-#basicly kinda a DB for item icons, so the inventory can then just read from here, instead of checking every time an item is picked up
-
 extends Node
-var _icons: Dictionary = {}
-const ITEM_SPRITESHEET = preload("res://assets/items_sprite.png")
+
+const TEAM_SHEET: Texture2D = preload("res://assets/items_sprite.png")
+const SUPPLY_SHEET: Texture2D = preload("res://assets/expedition_supplies.png")
+
+var _icons: Dictionary[int, Texture2D] = {}
+
+
+func _ready() -> void:
+	# The soda reuses the team's illustrated can. The other supplies share 20px icons.
+	var ordered_kinds: Array[StringName] = [&"fresh_meat", &"salted_jerky", &"wild_berries", &"red_button", &"frozen_berry"]
+	for index: int in ordered_kinds.size():
+		var id: int = Item.SUPPLIES[ordered_kinds[index]][0]
+		register(id, SUPPLY_SHEET, Rect2(index * 20, 0, 20, 20))
+	register(Item.SUPPLIES[&"soda_can"][0], TEAM_SHEET, Rect2(16, 69, 32, 55))
 
 
 func register(item_ID: int, texture: Texture2D, region: Rect2) -> void:
-	_icons[item_ID] = {"spriteTexture": texture, "region": region}
+	var icon := AtlasTexture.new()
+	icon.atlas = texture
+	icon.region = region
+	icon.filter_clip = true
+	_icons[item_ID] = icon
+
 
 func register_from_sprite(item_ID: int, sprite: Sprite2D) -> void:
 	register(item_ID, sprite.texture, sprite.region_rect)
-	
+
+
 func get_icon(item_ID: int) -> Texture2D:
-	var item_at = AtlasTexture.new()
-	item_at.atlas = ITEM_SPRITESHEET
-	var icon_region = _icons[item_ID].region
-	item_at.region = icon_region
-	item_at.filter_clip = true
-	return item_at
-	
+	return _icons.get(item_ID)

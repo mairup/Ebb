@@ -6,6 +6,56 @@ podarijo različne predmete (hitrost, počasnejše izčrpavanje življenja, oble
 tudi sovražniki, ki igralca napadajo. Igralec lahko pred sovražniki beži ali pa se jim izogne z
 dodge-rollom. V igri so tudi prisotni različni tipi terena (zimski, poletni itd.).
 
+## Igralni preizkus · The Waystone Trail
+
+Začneš s 100 HP in kosom mesa. V Travinju (Grasslands) srečaš vodiča.
+Pot vodi proti vzhodu. V Močvirju, Ledu in Skalovju po vrsti prižgi kamne
+Reed, Frost in Flint. Kompas kaže proti naslednjemu cilju. Ko gorijo vsi
+trije kamni, pri vulkanskem svetilniku prikliči Lava Golema. Zmagaš, ko pade.
+Če ti prej zmanjka življenja, lahko začneš nov pohod z drugim semenom sveta.
+
+Življenje odteka s hitrostjo 0,6 HP na sekundo. Krvavi strel stane 1 HP,
+izmik 3 HP. Volku lahko uideš, pri pajku se izogni izstrelkom, ledeni duh
+te ob zadetku upočasni, skalni hrošč pa te z naletom odbije. Golem
+izmenjuje pahljačo magme in udarec iz tal. Krog na tleh pokaže mesto udarca.
+Na ledenem odseku je zdravnik z dodatno zalogo. Ob poti sta tudi dva zaboja
+z zalogami. Škrat ti lahko ukrade predmet. Če ga premagaš, ga dobiš nazaj.
+
+V torbi je pet mest. Zaloge pobiraš s hojo čeznje. Fresh Meat vrne 25 HP.
+Salted Jerky za 12 sekund ustavi naravno izgubo HP. Wild Berries vrnejo 50 HP
+ali vzamejo 10 HP z enako verjetnostjo. Soda Can omogoči šest sekund
+brezplačnega streljanja. Frozen Berry za 12 sekund obnovi polno hitrost izmika
+na snegu. Red Button počisti bližnje sovražne izstrelke.
+
+| Ukaz | Dejanje |
+|---|---|
+| WASD ali puščice | Premikanje |
+| Miška in levi klik | Merjenje in streljanje. Za zaporedne strele drži gumb. |
+| Preslednica | Izmik v smeri gibanja ali proti kazalcu, kadar stojiš |
+| E | Pogovor, odpiranje zaboja ali aktivacija kamna in svetilnika |
+| 1–5 in F | Izbira mesta v torbi in uporaba predmeta |
+| G ali Q | Odloži predmet ali ga vrzi proti kazalcu |
+| Esc | Premor ali vrnitev na pot |
+
+### Zagon
+
+Za lokalni Windows preizkus odpri `../Playtest/Ebb.exe`. Za razvoj odpri
+`project.godot` v Godotu 4.7 in pritisni **F6** v sceni `game.tscn`,
+ali **F5** za zagon projekta. Igra uporablja izris GL Compatibility.
+Seme je prikazano med premorom in ob koncu pohoda. Za ponovitev znanega
+sveta zaženi `Ebb.exe -- --seed=2026`.
+
+Avtomatizirani preizkus prehodi vse regije, prižge kamne, premaga golema
+in preveri premor, poraz ter ponovni zagon.
+
+```sh
+godot --headless --path . --import
+godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026
+```
+
+Ta različica sledi dogovoru o manjšem obsegu. Izkušnje, kartice za
+napredovanje in preostali predmeti iz ekipnega predloga so ideje za naprej.
+
 ## Licenca
 
 - **Koda: GPL-3.0-or-later** — glej [`LICENSE`](LICENSE). Kdorkoli distribuira to igro

@@ -43,8 +43,24 @@ static func side_track_offset(x: float, stage: int) -> float:
 	return sin(t * PI) ** 2 * (-282.0 if stage == 0 else 274.0)
 
 
-## Grasslands, Swamp, Ice, Rocky and Lava, in increasing order east from camp.
+## The surveyed trail joins the five stations in order. Beyond it, continental
+## climate and local depressions form irregular winter, wetland and volcanic pockets.
 static func region_at(at: Vector2, seed_value: int) -> int:
 	var phase: float = float(hash(seed_value ^ 9403) % 65536) * (TAU / 65536.0)
 	var edge: float = 270.0 * sin(at.y / 530.0 + phase) + 115.0 * sin(at.y / 235.0 - phase)
-	return clampi(floori((at.x - SPAWN.x + edge) / STAGE_SPACING + 0.5), 0, 4)
+	var corridor := clampi(floori((at.x - SPAWN.x + edge) / STAGE_SPACING + 0.5), 0, 4)
+	var away := absf(at.y - center_y(at.x, seed_value))
+	if away < 550.0:
+		return corridor
+	var ridge := sin(at.x / 1740.0 + phase + 1.2 * sin(at.y / 1550.0))
+	var hollow := sin(at.y / 1030.0 - phase + 0.77 * sin(at.x / 1240.0))
+	var remote := 0.5 + 0.25 * ridge + 0.25 * hollow
+	var home_climate := 0.18 if corridor <= 1 else (0.50 if corridor == 2 else 0.83)
+	var climate := lerpf(home_climate, remote, smoothstep(1450.0, 4200.0, away))
+	var basin := 0.54 * sin(at.y / 277.0 + phase + at.x / 690.0) + 0.46 * sin(at.x / 574.0 - phase - at.y / 617.0)
+	var pocket := smoothstep(550.0, 1110.0, away)
+	if climate < 0.36:
+		return 1 if lerpf(1.0 if corridor == 1 else -1.0, basin, pocket) > 0.14 else 0
+	if climate > 0.64:
+		return 4 if lerpf(1.0 if corridor == 4 else -1.0, basin, pocket) > 0.18 else 3
+	return 2

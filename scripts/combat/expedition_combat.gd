@@ -16,13 +16,15 @@ const SHOT_HIT_MARGIN := 5.0
 const ALERT_DISTANCE := 720.0 # Start pursuit just inside a typical camera width.
 
 var target: CharacterBody2D
+var _sample_ground: Callable
 var encounters_awake: bool = true
 var enemies: Array[Enemy] = []
 var projectiles: Array[Shot] = []
 
 
-func setup(player: CharacterBody2D) -> void:
+func setup(player: CharacterBody2D, sample_ground: Callable = Callable()) -> void:
 	target = player
+	_sample_ground = sample_ground
 
 
 ## Adds an enemy centered on [param at] in world coordinates.
@@ -34,7 +36,8 @@ func spawn_enemy(kind: StringName, at: Vector2) -> Node2D:
 		return null
 	add_child(enemy)
 	enemy.global_position = at
-	enemy.home = at
+	enemy.bind_ground(_sample_ground)
+	enemy.home = enemy.global_position
 	enemy.projectile_requested.connect(_enemy_projectile)
 	enemy.strike.connect(_strike_player)
 	if kind == &"dwarf_thief":
@@ -112,17 +115,36 @@ func _hit_first_enemy(start: Vector2, finish: Vector2, damage: float) -> bool:
 			first = enemy
 	if first == null:
 		return false
-	first.take_damage(damage)
-	first.engaged = true
-	if first.health <= 0.0:
-		enemies.erase(first)
-		if first.stolen_item != null:
-			var player := target as ExpeditionPlayer
-			player.inventory.place_item(first.stolen_item, first.global_position)
-			first.stolen_item = null
-		first.queue_free()
-		enemy_defeated.emit(first.kind, first.global_position)
+	_damage_enemy(first, damage)
 	return true
+
+
+## The same impact ellipse hits pursuing enemies and the player.
+func rock_landed(at: Vector2, footprint: Vector2, damage: float) -> void:
+	for index: int in range(enemies.size() - 1, -1, -1):
+		var enemy := enemies[index]
+		var offset := (enemy.global_position + Enemy.FOOT_OFFSET - at) / footprint
+		if offset.length_squared() <= 1.0:
+			_damage_enemy(enemy, damage)
+
+
+func _damage_enemy(enemy: Enemy, damage: float) -> void:
+	enemy.take_damage(damage)
+	enemy.engaged = true
+	if enemy.health > 0.0:
+		return
+	enemies.erase(enemy)
+	var feet := enemy.global_position + Enemy.FOOT_OFFSET
+	if enemy.stolen_item != null:
+		var player := target as ExpeditionPlayer
+		player.inventory.place_item(enemy.stolen_item, feet)
+		enemy.stolen_item = null
+	if enemy.kind == &"lava_spirit":
+		for i: int in 6:
+			var out := Vector2.RIGHT.rotated(TAU * i / 6.0)
+			_enemy_projectile(&"magma", enemy.global_position + out * enemy.hit_radius, out)
+	enemy.queue_free()
+	enemy_defeated.emit(enemy.kind, feet)
 
 
 func _enemy_projectile(kind: StringName, origin: Vector2, direction: Vector2) -> void:

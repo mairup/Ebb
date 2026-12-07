@@ -106,6 +106,24 @@ func _process(_delta: float) -> void:
 		current_chunk_changed.emit(_current_chunk)
 
 
+## Uses the same cell data as the renderer, including on the first frame across a chunk edge.
+func sample_surface(at: Vector2) -> BiomeData.Biome:
+	if generator == null:
+		return fill_biome
+	var tile := ChunkGenerator.world_pos_to_tile(dual_grid.to_local(at), dual_grid.tile_set.tile_size)
+	var loaded := dual_grid.loaded_surface(tile)
+	if loaded >= 0:
+		return loaded as BiomeData.Biome
+	return generator.sample_biome(tile)
+
+
+## Downstream unit vector on running water, or zero on standing water and dry ground.
+func current_at(at: Vector2) -> Vector2:
+	if generator == null or sample_surface(at) not in BiomeData.WET:
+		return Vector2.ZERO
+	return generator.river_current(dual_grid.to_local(at))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _initialized or not OS.is_debug_build():
 		return

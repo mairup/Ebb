@@ -18,19 +18,22 @@ const RED := Color("#a34436")
 const ALERT := Color("#fc9274")
 const PANEL := Color(0.055, 0.079, 0.077, 0.95)
 const REGIONS := ["Grasslands", "Swamp", "Ice", "Rocky", "Lava"]
-const DIRECTIONS := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
-# Diagram of the expedition order, printed on the journal's inside cover.
-const MAP_POINTS := [Vector2(1200, 377), Vector2(1300, 326), Vector2(1426, 362), Vector2(1536, 311), Vector2(1654, 346)]
-const MAP_NAMES := ["Camp", "Reed", "Frost", "Flint", "Kiln"]
+const REGION_INKS := [Color("#acb788"), Color("#82a58e"), Color("#becfd1"), Color("#c1aa93"), Color("#d28a65")]
+const FIELD_NOTES := [
+	"You can wade through shallow water. Deep water forces you back to shore.",
+	"Fog hides the far bank. Eating a carrot clears your sight for twelve seconds.",
+	"Snow shortens a dodge. A frozen berry gives you twelve seconds of sure footing.",
+	"Orange ribbons mark the quarry road. Painted arrows at the huts point back toward it.",
+	"A darkening shadow marks a falling rock. Dragon fruit protects against one impact.",
+]
 
 var screen: Screen = Screen.TITLE
 var hp: float = 100.0
 var max_hp: float = 100.0
 var region: int = 0
+var visited_regions: int = 0
 var stones: int = 0
-var destination: String = ""
-var mission: String = "Find the missing survey crew"
-var bearing: Vector2 = Vector2.RIGHT
+var mission: String = "Find your lost arm"
 var prompt: String = ""
 var status: String = ""
 var elapsed: float = 0.0
@@ -44,6 +47,7 @@ var _speaker: String = ""
 var _lines: String = ""
 var _portrait: Texture2D
 var _button := Button.new()
+var _notes := RichTextLabel.new()
 var _cover := TextureRect.new()
 var _paper_grain: Texture2D
 var _serif := SystemFont.new()
@@ -70,6 +74,12 @@ func _ready() -> void:
 	negative.shader = preload("res://assets/field_negative.gdshader")
 	_cover.material = negative
 	add_child(_cover)
+	_notes.add_theme_font_override("normal_font", _body)
+	_notes.add_theme_font_size_override("normal_font_size", 27)
+	_notes.add_theme_color_override("default_color", INK)
+	_notes.add_theme_constant_override("line_separation", 3)
+	_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_notes)
 	add_child(_button)
 	_button.add_theme_font_override("font", _mono)
 	_button.add_theme_font_size_override("font_size", 25)
@@ -115,6 +125,9 @@ func _layout() -> void:
 	var origin := (size - BASE * k) * 0.5
 	_cover.position = origin
 	_cover.size = BASE * k
+	_notes.position = origin + Vector2(194, 486) * k
+	_notes.scale = Vector2.ONE * k
+	_notes.size = Vector2(842, 412)
 	var corner := Vector2(128, 750)
 	if screen == Screen.PAUSE:
 		corner = Vector2(1185, 867)
@@ -128,10 +141,16 @@ func _layout() -> void:
 func show_screen(next: Screen) -> void:
 	screen = next
 	_cover.visible = screen in [Screen.TITLE, Screen.VICTORY, Screen.DEFEAT]
+	_notes.visible = screen == Screen.PAUSE
 	_button.visible = screen != Screen.PLAY
 	match screen:
 		Screen.TITLE: _button.text = "Begin expedition    ›"
-		Screen.PAUSE: _button.text = "Close journal    ›"
+		Screen.PAUSE:
+			_button.text = "Close journal    ›"
+			var entries := journal_notes.duplicate()
+			entries.reverse()
+			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "No observations yet."
+			_notes.get_v_scroll_bar().value = 0.0
 		Screen.DIALOGUE: _button.text = "Continue    ›"
 		Screen.VICTORY, Screen.DEFEAT: _button.text = "New expedition    ›"
 	_layout()
@@ -147,8 +166,6 @@ func talk(speaker: String, words: String) -> void:
 		file = "guide"
 	elif "ivo" in subject or "medic" in subject:
 		file = "medic"
-	elif "case" in subject:
-		file = "fuse"
 	elif "receiver" in subject:
 		file = "radio"
 	var path := "res://assets/dispatch_%s.png" % file
@@ -163,7 +180,14 @@ func notify(words: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo:
+	if key == null or not key.pressed:
+		return
+	if screen == Screen.PAUSE and key.keycode in [KEY_UP, KEY_DOWN, KEY_PAGEUP, KEY_PAGEDOWN]:
+		var amount := _notes.size.y * 0.85 if key.keycode in [KEY_PAGEUP, KEY_PAGEDOWN] else 44.0
+		_notes.get_v_scroll_bar().value += -amount if key.keycode in [KEY_UP, KEY_PAGEUP] else amount
+		get_viewport().set_input_as_handled()
+		return
+	if key.echo:
 		return
 	var toggle_journal := key.keycode in [KEY_J, KEY_ESCAPE] and screen in [Screen.PLAY, Screen.PAUSE]
 	if toggle_journal or (key.keycode == KEY_ESCAPE and screen == Screen.DIALOGUE):
@@ -200,19 +224,19 @@ func _draw_cover() -> void:
 	_wash(Rect2(0, 61, 1310, 861), Color(0.02, 0.035, 0.032, 0.96), Color(0.02, 0.035, 0.032, 0.0))
 	draw_line(Vector2(82, 923), Vector2(1838, 923), RIM, 1)
 	var title := "Ebb"
-	var rubric := "THE WAYSTONE TRAIL"
-	var copy := "The survey crew is missing. A broken transmission is all that came back from the kiln. Follow their signal."
+	var rubric := "THE LOST ARM"
+	var copy := "Your arm is missing. Blood seeps through the bandage. Find it while you still have strength to walk."
 	var title_size := 232
 	match screen:
 		Screen.VICTORY:
-			title = "Dawn returns"
+			title = "Arm recovered"
 			rubric = "EXPEDITION COMPLETE"
-			copy = "Two voices answer. The kiln crew is coming home.\n" + _stats()
+			copy = "At last, your other hand is within reach.\n" + _stats()
 			title_size = 114
 		Screen.DEFEAT:
-			title = "Signal lost"
+			title = "Bled dry"
 			rubric = "EXPEDITION ENDED"
-			copy = "Your trail ended in " + REGIONS[region] + ".\n" + _stats()
+			copy = "Your search ended in " + REGIONS[region] + ".\n" + _stats()
 			title_size = 131
 	draw_rect(Rect2(128, 259, 49, 5), RED)
 	_label(rubric, Vector2(128, 314), 25, GREEN, _mono)
@@ -223,15 +247,14 @@ func _draw_cover() -> void:
 	if screen != Screen.TITLE:
 		_label("Seed  %d" % seed_value, Vector2(129, 877), 21, MUTE, _mono)
 	_label("MOVEMENT", Vector2(128, 971), 20, GREEN, _mono)
-	_label("WASD / arrows", Vector2(128, 1018), 27, PAPER, _mono)
+	_label("WASD / arrows   Shift run", Vector2(128, 1018), 25, PAPER, _mono)
 	_label("COMBAT", Vector2(564, 971), 20, GREEN, _mono)
-	_label("Mouse  fire     Space  dodge", Vector2(564, 1018), 27, PAPER, _mono)
+	_label("Stand still + click   Space dodge", Vector2(564, 1018), 25, PAPER, _mono)
 	_label("FIELD CONTROLS", Vector2(1270, 971), 20, GREEN, _mono)
 	_label("E  interact     J  journal", Vector2(1270, 1018), 27, PAPER, _mono)
 
 
 func _draw_play() -> void:
-	# Monitor and navigation stay in separate corners to keep the mid-screen encounter clear.
 	var vital := _health_color()
 	_plate(Rect2(36, 34, 366, 135))
 	_label("CONDITION", Vector2(58, 67), 20, MUTE, _mono)
@@ -246,12 +269,10 @@ func _draw_play() -> void:
 	_label(_condition(), Vector2(252, 127), 26, vital, _mono)
 	if not status.is_empty():
 		_tag(status, Vector2(36, 182), GREEN)
-	_plate(Rect2(1358, 34, 526, 154))
-	_label(REGIONS[region].to_upper(), Vector2(1382, 68), 22, GREEN, _mono)
-	_label("%d/3 LIT" % stones, Vector2(1740, 68), 20, MUTE, _mono)
-	_paragraph(destination, Vector2(1382, 112), 398, 29, PAPER, _body)
-	_label(_bearing_text(), Vector2(1382, 169), 19, MUTE, _mono)
-	_compass(Vector2(1838, 122), 24)
+	_plate(Rect2(1358, 34, 526, 99))
+	draw_rect(Rect2(1381, 53, 6, 20), REGION_INKS[region])
+	_label(REGIONS[region].to_upper(), Vector2(1399, 70), 22, MUTE, _mono)
+	_label(mission, Vector2(1381, 111), 28, PAPER, _body)
 	_plate(Rect2(36, 985, 249, 57))
 	_keycap("J", Vector2(53, 998))
 	_label("Field journal", Vector2(101, 1022), 22, PAPER, _mono)
@@ -294,18 +315,8 @@ func _condition() -> String:
 	return "Stable" if hp > max_hp * 0.55 else "Weak" if hp > max_hp * 0.25 else "Critical"
 
 
-func _bearing_text() -> String:
-	var direction: String = DIRECTIONS[posmod(roundi(bearing.angle() / (PI / 4.0)), 8)]
-	return "%s   %d m" % [direction, ceili(bearing.length() / 64.0)]
-
-
-func _compass(center: Vector2, radius: float) -> void:
-	draw_arc(center, radius, 0, TAU, 40, RIM, 1.8, true)
-	for i: int in 4:
-		var tick := Vector2.RIGHT.rotated(i * PI / 2.0)
-		draw_line(center + tick * (radius - 3), center + tick * (radius + 2), MUTE, 1.8)
-	var dir := bearing.normalized() if not bearing.is_zero_approx() else Vector2.UP
-	draw_colored_polygon(PackedVector2Array([center + dir * (radius - 5), center - dir * 9 + dir.orthogonal() * 7, center - dir * 5, center - dir * 9 - dir.orthogonal() * 7]), GREEN)
+func _stone_record() -> String:
+	return "1 waystone lit" if stones == 1 else "%d waystones lit" % stones
 
 
 func _draw_journal() -> void:
@@ -325,42 +336,31 @@ func _draw_journal() -> void:
 	_label("EXPEDITION RECORD", Vector2(194, 167), 23, OLIVE, _mono)
 	_label("Field journal", Vector2(188, 274), 82, INK, _serif)
 	draw_line(Vector2(194, 309), Vector2(1039, 309), OLIVE, 2)
-	_label(mission, Vector2(194, 357), 29, OLIVE, _body)
-	_label("CURRENT LEAD", Vector2(194, 405), 21, OLIVE, _mono)
-	_paragraph(destination, Vector2(193, 453), 836, 35, INK, _serif)
-	var y := 513.0
-	_label("FIELD NOTES", Vector2(194, y), 22, OLIVE, _mono)
-	y += 52.0
-	for note: String in journal_notes.slice(maxi(0, journal_notes.size() - 6)):
-		draw_circle(Vector2(201, y - 9), 3, OLIVE)
-		var lines := _paragraph(note, Vector2(222, y), 820, 24, INK, _body)
-		y += 33.0 * lines + 13.0
-	if journal_notes.is_empty():
-		_paragraph("Speak with the guide at camp.", Vector2(194, y), 814, 25, OLIVE, _body)
-	_label("WAYSTONE ROUTE", Vector2(1185, 167), 23, GREEN, _mono)
+	_label("PURPOSE", Vector2(194, 354), 21, OLIVE, _mono)
+	_label(mission, Vector2(193, 402), 35, INK, _serif)
+	_label("OBSERVATIONS", Vector2(194, 466), 22, OLIVE, _mono)
+	draw_line(Vector2(194, 923), Vector2(1039, 923), OLIVE, 1)
+	if stones > 0:
+		_label(_stone_record(), Vector2(194, 961), 23, OLIVE, _mono)
+	if _notes.get_v_scroll_bar().visible:
+		_label("↑ / ↓   Scroll notes", Vector2(738, 961), 21, OLIVE, _mono)
+	_label("TERRAIN UNDERFOOT", Vector2(1185, 167), 23, GREEN, _mono)
 	_label(REGIONS[region], Vector2(1182, 245), 53, PAPER, _serif)
-	var graph := Rect2(1178, 285, 565, 137)
-	draw_rect(graph, Color("#19231f"))
-	for x: int in range(1195, 1742, 28):
-		draw_line(Vector2(x, 285), Vector2(x, 422), Color("#2d382e"), 1)
-	for y_grid: int in range(301, 422, 24):
-		draw_line(Vector2(1178, y_grid), Vector2(1743, y_grid), Color("#2d382e"), 1)
-	for i: int in range(1, MAP_POINTS.size()):
-		draw_line(MAP_POINTS[i-1], MAP_POINTS[i], RIM, 2.5, true)
-	for i: int in MAP_POINTS.size():
-		var node: Vector2 = MAP_POINTS[i]
-		var lit := i > 0 and i <= stones
-		draw_circle(node, 7, GREEN if lit else RIM)
-		if i == region:
-			draw_arc(node, 15, 0, TAU, 24, PAPER, 2.5, true)
-		_label(MAP_NAMES[i], node + Vector2(-14, 31), 19, PAPER, _mono)
-	_label("%d / 3 WAYSTONES LIT" % stones, Vector2(1185, 466), 22, GREEN, _mono)
-	_label("FIELD CONTROLS", Vector2(1185, 554), 22, MUTE, _mono)
-	_label("WASD / arrows   Move", Vector2(1185, 607), 25, PAPER, _mono)
-	_label("Mouse   Fire      Space   Dodge", Vector2(1185, 652), 25, PAPER, _mono)
-	_label("E   Inspect       1–5   Select", Vector2(1185, 697), 25, PAPER, _mono)
-	_label("F   Use       G   Drop     Q   Toss", Vector2(1185, 742), 25, PAPER, _mono)
-	_label("Seed   %d" % seed_value, Vector2(1185, 808), 20, MUTE, _mono)
+	_paragraph(FIELD_NOTES[region], Vector2(1185, 293), 555, 25, PAPER, _body)
+	_label("GROUND COVERED", Vector2(1185, 397), 22, MUTE, _mono)
+	var seen := 0
+	for index: int in REGIONS.size():
+		if visited_regions & (1 << index):
+			var at := Vector2(1185 + (seen % 2) * 280, 442 + floori(seen / 2.0) * 41)
+			draw_rect(Rect2(at + Vector2(0, -17), Vector2(11, 17)), REGION_INKS[index])
+			_label(REGIONS[index], at + Vector2(23, 0), 24, PAPER, _body)
+			seen += 1
+	_label("FIELD CONTROLS", Vector2(1185, 587), 22, MUTE, _mono)
+	_label("WASD / arrows   Shift   Run on land", Vector2(1185, 635), 24, PAPER, _mono)
+	_label("Stop + click   Fire    Space   Dodge", Vector2(1185, 677), 24, PAPER, _mono)
+	_label("E   Inspect       1–5   Select", Vector2(1185, 719), 25, PAPER, _mono)
+	_label("F   Use       G   Drop     Q   Toss", Vector2(1185, 761), 25, PAPER, _mono)
+	_label("Seed   %d" % seed_value, Vector2(1185, 819), 20, MUTE, _mono)
 	_label("J / ESC", Vector2(1530, 908), 22, MUTE, _mono)
 
 
@@ -392,7 +392,8 @@ func _draw_dialogue() -> void:
 
 func _stats() -> String:
 	var seconds := floori(elapsed)
-	return "%d:%02d elapsed   ·   %d/3 lit   ·   %d foes defeated" % [floori(seconds / 60.0), seconds % 60, stones, kills]
+	var stats := "%d:%02d elapsed   ·   %d foes defeated" % [floori(seconds / 60.0), seconds % 60, kills]
+	return stats + "   ·   " + _stone_record() if stones > 0 else stats
 
 
 func _plate(rect: Rect2) -> void:
@@ -420,9 +421,6 @@ func _label(words: String, pos: Vector2, font_size: int, color: Color, font: Fon
 	draw_string(font, pos, words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
-## Uses the same line breaking rules for display and measured journal row height.
-func _paragraph(words: String, pos: Vector2, width: float, font_size: int, color: Color, font: Font) -> int:
+func _paragraph(words: String, pos: Vector2, width: float, font_size: int, color: Color, font: Font) -> void:
 	var breaks := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 	draw_multiline_string(font, pos, words, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1, color, breaks)
-	var measured := font.get_multiline_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1, breaks)
-	return maxi(1, roundi(measured.y / font.get_height(font_size)))

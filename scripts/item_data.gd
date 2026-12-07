@@ -1,7 +1,7 @@
 class_name Item
 extends Resource
 
-# The four older pickup scenes already have numeric IDs. Expedition supplies occupy 10–15.
+# The four older pickup scenes already have numeric IDs. Expedition supplies start at 10.
 const SUPPLIES := {
 	&"fresh_meat": [10, "Fresh Meat", "Heal 25 HP"],
 	&"salted_jerky": [11, "Salted Jerky", "Pause health drain for 12s"],
@@ -9,6 +9,8 @@ const SUPPLIES := {
 	&"soda_can": [13, "Soda Can", "Free blood shots for 6s"],
 	&"red_button": [14, "Red Button", "Clear nearby enemy shots"],
 	&"frozen_berry": [15, "Frozen Berry", "Full dodge speed on snow for 12s"],
+	&"carrot": [16, "Carrot", "Clear swamp fog for 12s"],
+	&"dragon_fruit": [17, "Dragon Fruit", "Block one falling rock"],
 }
 
 @export var item_ID: int

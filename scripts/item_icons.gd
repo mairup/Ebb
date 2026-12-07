@@ -2,6 +2,7 @@ extends Node
 
 const TEAM_SHEET: Texture2D = preload("res://assets/items_sprite.png")
 const SUPPLY_SHEET: Texture2D = preload("res://assets/expedition_supplies.png")
+const BIOME_FOODS: Texture2D = preload("res://assets/biome_foods.svg")
 
 var _icons: Dictionary[int, Texture2D] = {}
 
@@ -13,6 +14,8 @@ func _ready() -> void:
 		var id: int = Item.SUPPLIES[ordered_kinds[index]][0]
 		register(id, SUPPLY_SHEET, Rect2(index * 20, 0, 20, 20))
 	register(Item.SUPPLIES[&"soda_can"][0], TEAM_SHEET, Rect2(16, 69, 32, 55))
+	register(Item.SUPPLIES[&"carrot"][0], BIOME_FOODS, Rect2(0, 0, 20, 20))
+	register(Item.SUPPLIES[&"dragon_fruit"][0], BIOME_FOODS, Rect2(20, 0, 20, 20))
 
 
 func register(item_ID: int, texture: Texture2D, region: Rect2) -> void:

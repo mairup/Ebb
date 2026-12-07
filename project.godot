@@ -62,6 +62,10 @@ blood_shot={
 "deadzone": 0.2,
 "events": [Object(InputEventMouseButton,"button_index":1)]
 }
+run={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194325)]
+}
 dodge={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":32)]

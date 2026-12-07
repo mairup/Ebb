@@ -68,6 +68,22 @@ func _run() -> void:
 	var last_thief: Node2D = combat.call("spawn_enemy", &"dwarf_thief", player.global_position + center)
 	_contact(last_thief, player.global_position + center)
 	_check(last_thief.get("stolen_item") == null and not player.inventory.inventory_array.has(null), "dead players cannot be robbed")
+	# Ground enemies cannot carry loot across a deep channel. A rock at their feet can finish a wounded enemy.
+	combat.setup(player, func(at: Vector2) -> BiomeData.Biome:
+		return BiomeData.Biome.WATER if at.x >= 90.0 else BiomeData.Biome.GRASS)
+	var walker: Node2D = combat.spawn_enemy(&"wolf", Vector2.ZERO)
+	for tick: int in 120:
+		walker.advance(1.0 / 60.0, Vector2(260, 0))
+	_check(walker.position.x < 90.0, "a pursuing wolf stops at the deep bank")
+	walker.home = Vector2(300, 0)
+	for tick: int in 60:
+		walker.disengage(1.0 / 60.0)
+	_check(not walker.engaged, "a wolf goes dormant if deep water cuts off its return path")
+	var spirit: Node2D = combat.spawn_enemy(&"lava_spirit", Vector2(165, 50))
+	var shots_before: int = combat.projectiles.size()
+	combat.rock_landed(Vector2(165, 72), Vector2(45, 28), 36.0)
+	_check(not combat.enemies.has(spirit) and combat.enemies.has(walker), "the impact damages enemies inside its footprint")
+	_check(combat.projectiles.size() == shots_before + 6, "the fallen lava spirit throws embers around its landing site")
 	print("Thief recovery checks finished with %d failures." % failures)
 	quit(1 if failures > 0 else 0)
 

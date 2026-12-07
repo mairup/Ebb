@@ -26,6 +26,8 @@ const COLORS := {
 	BiomeData.Biome.BLUE_ICE: Color("#7c9a9f"), BiomeData.Biome.CREVASSE: Color("#505f73"),
 	BiomeData.Biome.SCREE: Color("#665b59"), BiomeData.Biome.SHALE: Color("#92857a"),
 	BiomeData.Biome.BURNT_CRUST: Color("#674e4d"),
+	BiomeData.Biome.RIVER_BANK: Color("#77745c"), BiomeData.Biome.SHALLOW_WATER: Color("#567979"),
+	BiomeData.Biome.RIVER_FORD: Color("#788876"),
 }
 
 var _world: Dictionary = {}
@@ -51,6 +53,14 @@ func _ground_material(patch: int, strength: float) -> ShaderMaterial:
 	return material
 
 
+func _flow_material(kind: int) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/flowing_water.gdshader")
+	material.set_shader_parameter("grain", preload("res://assets/terrain_grain.png"))
+	material.set_shader_parameter("surface_kind", kind)
+	return material
+
+
 func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	var grass := _ground_material(0, 0.59)
 	var trail := _ground_material(1, 0.42)
@@ -58,7 +68,6 @@ func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	var snow := _ground_material(3, 0.57)
 	var scree := _ground_material(4, 0.64)
 	var basalt := _ground_material(5, 0.67)
-	var liquid := _ground_material(0, 0.0)
 	var surfaces: Dictionary[int, ShaderMaterial] = {}
 	for surface: int in COLORS:
 		match surface:
@@ -67,7 +76,11 @@ func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 			BiomeData.Biome.ICE, BiomeData.Biome.BLUE_ICE, BiomeData.Biome.CREVASSE: surfaces[surface] = snow
 			BiomeData.Biome.ROCKY, BiomeData.Biome.SCREE, BiomeData.Biome.SHALE: surfaces[surface] = scree
 			BiomeData.Biome.LAVA, BiomeData.Biome.CINDER, BiomeData.Biome.BURNT_CRUST: surfaces[surface] = basalt
-			BiomeData.Biome.WATER, BiomeData.Biome.MOLTEN: surfaces[surface] = liquid
+			BiomeData.Biome.WATER: surfaces[surface] = _flow_material(0)
+			BiomeData.Biome.SHALLOW_WATER: surfaces[surface] = _flow_material(1)
+			BiomeData.Biome.RIVER_FORD: surfaces[surface] = _flow_material(2)
+			BiomeData.Biome.MOLTEN: surfaces[surface] = _flow_material(3)
+			BiomeData.Biome.RIVER_BANK: surfaces[surface] = scree
 			_: surfaces[surface] = trail
 	return surfaces
 
@@ -121,6 +134,11 @@ func render_world(world: Dictionary) -> void:
 	for layer: TileMapLayer in _layers:
 		layer.clear()
 	update_cells(world.keys())
+
+
+## Surface under an actor's feet, or -1 outside the currently loaded chunks.
+func loaded_surface(tile: Vector2i) -> int:
+	return _world.get(tile, -1)
 
 
 ## Merges loaded cells and repaints affected corners, including chunk boundaries.

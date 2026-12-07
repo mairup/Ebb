@@ -238,6 +238,43 @@ func habitat_at(tile_coord: Vector2i) -> float:
 	return _habitat.get_noise_2d(tile_coord.x, tile_coord.y)
 
 
+## Where a drainage basin meets the survey route. Temperate, wetland, winter
+## and quarry sectors have different river widths and seed-dependent meanders.
+func river_crossing(sector: int) -> Vector2:
+	var variation := float(hash(world_seed.master_seed ^ (sector * 631 + 397)) % 10000) / 10000.0
+	var spacing := ExpeditionRoute.STAGE_SPACING
+	var x := ExpeditionRoute.SPAWN.x + sector * spacing + (335.0 + variation * 55.0 if sector == 0 else spacing * (0.19 + 0.08 * variation))
+	return Vector2(x, ExpeditionRoute.center_y(x, world_seed.master_seed))
+
+
+## Across successive chunks, the same continuous channel can be traced downstream.
+func river_center_x(y: float, sector: int) -> float:
+	var crossing := river_crossing(sector)
+	var a := float(hash(world_seed.master_seed ^ (sector * 157 + 2027)) % 65536) * (TAU / 65536.0)
+	var d := y - crossing.y
+	return crossing.x + 168.0 * (sin(d / 565.0 + a) - sin(a)) + 68.0 * (sin(d / 254.0 + a * 1.7) - sin(a * 1.7))
+
+
+func _river_sector(x: float) -> int:
+	return floori((x - ExpeditionRoute.SPAWN.x) / ExpeditionRoute.STAGE_SPACING + 0.5)
+
+
+func _deep_radius(y: float, sector: int) -> float:
+	var phase := float(hash(world_seed.master_seed ^ (sector * 31 + 55)) % 65536) * (TAU / 65536.0)
+	return 91.0 + 19.0 * sin(y / 350.0 + phase) + (27.0 if sector == 1 else 0.0)
+
+
+## Current follows the local channel tangent. Ponds outside the riverbed have no drift.
+func river_current(at: Vector2) -> Vector2:
+	var sector := _river_sector(at.x)
+	if ExpeditionRoute.region_at(at, world_seed.master_seed) == 4:
+		return Vector2.ZERO
+	var center := river_center_x(at.y, sector)
+	if absf(at.x - center) > _deep_radius(at.y, sector) + 84.0:
+		return Vector2.ZERO
+	return Vector2(river_center_x(at.y + 16.0, sector) - center, 16.0).normalized()
+
+
 ## Carves a dry winding trail into the streamed terrain. Each sector has a different
 ## geological formation along its approach, with noise breaking up its edges.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
@@ -247,7 +284,19 @@ func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
 	var distance: float = absf(offset)
 	var width: float = ExpeditionRoute.trail_width(at.x, region, world_seed.master_seed)
 	var side_track: float = ExpeditionRoute.side_track_offset(at.x, region)
-	if distance < width or (side_track != 0.0 and absf(offset - side_track) < 52.0):
+	var on_side_track := side_track != 0.0 and absf(offset - side_track) < 64.0
+	if region != 4:
+		var sector := _river_sector(at.x)
+		var bank_distance := absf(at.x - river_center_x(at.y, sector)) - _deep_radius(at.y, sector)
+		if bank_distance < 80.0:
+			# The road and its optional branch cross on a broad rock shelf.
+			if distance < maxf(width + 25.0, 157.0) or on_side_track:
+				return BiomeData.Biome.RIVER_FORD
+			return BiomeData.Biome.WATER if bank_distance < 0.0 else BiomeData.Biome.SHALLOW_WATER
+		# Keep at least one firm bank cell on either side at 64px terrain resolution.
+		if bank_distance < 168.0 and distance >= width and not on_side_track:
+			return BiomeData.Biome.RIVER_BANK
+	if distance < width or on_side_track:
 		return BiomeData.TRAILS[region]
 	var habitat: float = habitat_at(tile_coord)
 	var phase: float = float(hash(world_seed.master_seed ^ 9751) % 65536) * TAU / 65536.0

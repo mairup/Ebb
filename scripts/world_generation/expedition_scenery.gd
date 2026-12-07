@@ -9,7 +9,7 @@ const RUINS: Texture2D = preload("res://assets/trail_ruins.png")
 const FRAME := Vector2(48, 64)
 const FEET := Vector2(24, 58)
 const RUIN_FRAME := Vector2(192, 144)
-# Set pieces sit beside the guide, the lock, medic, quarry and final beacon.
+# Set pieces sit beside the guide, the lock, medic, quarry and kiln.
 const STATION_OFFSETS := [-285.0, -265.0, -650.0, -260.0, -320.0]
 
 var _sources: Array[Rect2] = []
@@ -32,7 +32,7 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	var chunk_bounds := Rect2(position, Vector2.ONE * _chunk_edge)
-	_place_road_traces(chunk_bounds, seed_value)
+	_place_road_traces(chunk_bounds, generator)
 	var footprints: Array[Rect2] = []
 	for stage: int in 5:
 		var station_x: float = ExpeditionRoute.point(stage, seed_value).x + STATION_OFFSETS[stage]
@@ -59,14 +59,20 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 			var density: float = rng.randf()
 			var variant: int
 			var scale_factor: float
-			if surface == BiomeData.Biome.WATER or surface == BiomeData.Biome.MOLTEN:
-				if density > 0.22:
+			if surface in BiomeData.WET or surface == BiomeData.Biome.MOLTEN:
+				if density > 0.12 or surface == BiomeData.Biome.RIVER_FORD:
 					continue
 				region = 6 if surface == BiomeData.Biome.MOLTEN else 5
 				variant = rng.randi_range(0 if region == 5 else 2, 5)
 				scale_factor = rng.randf_range(1.0, 1.7)
 			elif surface == BiomeData.Biome.CREVASSE:
 				continue
+			elif surface == BiomeData.Biome.RIVER_BANK:
+				if density > 0.18:
+					continue
+				region = 3
+				variant = rng.randi_range(3, 5)
+				scale_factor = rng.randf_range(0.9, 1.4)
 			elif surface in BiomeData.TRAILS or absf(at.y - ExpeditionRoute.center_y(at.x, seed_value)) < 152.0:
 				if density > 0.06:
 					continue
@@ -85,30 +91,42 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 					scale_factor = rng.randf_range(1.0, 1.65)
 				else:
 					continue
+				# A tall crown on the south bank can cover an entire shallow cell.
+				# Keep the edge readable from above, even where a tile corner rounds off.
+				if variant <= 1:
+					var canopy_tile := Vector2i(((at - Vector2(0, 40 * scale_factor)) / tile_size).floor())
+					var under_canopy: int = cells.get(canopy_tile, -1)
+					if under_canopy == -1:
+						under_canopy = generator.sample_biome(canopy_tile)
+					if under_canopy in BiomeData.WET or under_canopy == BiomeData.Biome.RIVER_BANK:
+						continue
 			_sources.append(Rect2(Vector2(variant, region) * FRAME, FRAME))
 			_destinations.append(Rect2((local - FEET * scale_factor).round(), (FRAME * scale_factor).round()))
 
 
-func _place_road_traces(bounds: Rect2, seed_value: int) -> void:
+func _place_road_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
 	# A globally numbered sleeper belongs to exactly one chunk on both axes.
 	const GAP: float = 24.0
+	var seed_value := generator.world_seed.master_seed
 	for index: int in range(ceili(bounds.position.x / GAP), ceili(bounds.end.x / GAP)):
 		var x := index * GAP
 		var at := Vector2(x, ExpeditionRoute.center_y(x, seed_value))
 		if not bounds.has_point(at):
 			continue
 		var region := ExpeditionRoute.region_at(at, seed_value)
+		var is_ford := generator.sample_biome(Vector2i((at / ExpeditionRoute.TILE_SIZE).floor())) == BiomeData.Biome.RIVER_FORD
 		var from_station: float = x - ExpeditionRoute.point(region, seed_value).x
 		var t: float = float(hash(index ^ seed_value) % 1000) / 1000.0
-		if region == 1 and absf(from_station) > 370.0:
-			continue
-		if region == 3 and absf(from_station + 180.0) > 620.0:
-			continue
-		if region in [0, 2, 4] and t < (0.50 if region == 0 else 0.80):
-			continue
+		if not is_ford:
+			if region == 1 and absf(from_station) > 370.0:
+				continue
+			if region == 3 and absf(from_station + 180.0) > 620.0:
+				continue
+			if region in [0, 2, 4] and t < (0.50 if region == 0 else 0.80):
+				continue
 		var tangent := Vector2(24.0, ExpeditionRoute.center_y(x + GAP, seed_value) - at.y)
 		_route_marks.append(Transform2D(tangent.angle(), at - position))
-		_route_regions.append(region)
+		_route_regions.append(5 if is_ford else region)
 		_route_indices.append(index)
 
 
@@ -143,6 +161,13 @@ func _draw() -> void:
 					draw_line(Vector2(-13, side * 16 - 1), Vector2(13, side * 16 - 1), Color("#a39b85"), 1.5)
 			4:
 				draw_line(Vector2(-11, -7), Vector2(6, -15), Color("#604e4a"), 3.0)
+			5:
+				var y := 16.0 if posmod(index, 2) else -10.0
+				var length: float = 15.0 + posmod(index * 3, 10)
+				draw_set_transform(trace.origin + trace.y * y, trace.get_rotation(), Vector2(1.0, 0.48))
+				draw_circle(Vector2(1, 4), length, Color("#415b58"))
+				draw_circle(Vector2.ZERO, length, Color("#93917b"))
+				draw_line(Vector2(-length * 0.57, -3), Vector2(2, -8), Color("#c1bba4"), 2.0)
 	draw_set_transform(Vector2.ZERO)
 	for i: int in _sources.size():
 		draw_texture_rect_region(SHEET, _destinations[i], _sources[i], Color("#d4d7c7"))

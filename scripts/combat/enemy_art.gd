@@ -34,7 +34,7 @@ func _draw() -> void:
 			draw_texture_rect_region(WOLF_SHEET, Rect2(-50, -37, 100, 74), Rect2(frame * 128, 28, 128, 100), coat)
 		&"spider", &"arctic_spider", &"rocky_spider": _spider(step)
 		&"marsh_flower": _flower()
-		&"ice_spirit": _spirit()
+		&"ice_spirit", &"lava_spirit": _spirit()
 		&"rock_beetle": _beetle(step)
 		&"dwarf_thief": _thief(step)
 		&"lava_golem": _golem(step)
@@ -92,17 +92,18 @@ func _flower() -> void:
 
 
 func _spirit() -> void:
+	var ember := kind == &"lava_spirit"
 	var hover := Vector2(0, sin(clock * 4.0) * 4.0)
 	var shell := PackedVector2Array([Vector2(-24, -4), Vector2(-17, -25), Vector2(-5, -37), Vector2(-4, -23), Vector2(8, -31), Vector2(26, -8), Vector2(17, 15), Vector2(6, 24), Vector2(-12, 38), Vector2(-8, 17), Vector2(-22, 23)])
 	for i: int in shell.size():
 		shell[i] += hover
-	draw_colored_polygon(shell, Color("#5093af"))
-	draw_colored_polygon(PackedVector2Array([hover + Vector2(-15, -12), hover + Vector2(3, -23), hover + Vector2(17, -9), hover + Vector2(11, 12), hover + Vector2(-3, 21), hover + Vector2(-12, 7)]), Color("#c2f6ec"))
-	draw_colored_polygon(PackedVector2Array([hover + Vector2(-3, -4), hover + Vector2(15, -9), hover + Vector2(11, -1), hover + Vector2(1, 2)]), Color("#3d738c"))
+	draw_colored_polygon(shell, Color("#b1553f") if ember else Color("#5093af"))
+	draw_colored_polygon(PackedVector2Array([hover + Vector2(-15, -12), hover + Vector2(3, -23), hover + Vector2(17, -9), hover + Vector2(11, 12), hover + Vector2(-3, 21), hover + Vector2(-12, 7)]), Color("#ffd189") if ember else Color("#c2f6ec"))
+	draw_colored_polygon(PackedVector2Array([hover + Vector2(-3, -4), hover + Vector2(15, -9), hover + Vector2(11, -1), hover + Vector2(1, 2)]), Color("#90402f") if ember else Color("#3d738c"))
 	draw_circle(hover + Vector2(8, -5), 2.8, Color.WHITE)
 	for i: int in 3:
 		var angle: float = clock * 1.7 + i * TAU / 3
-		draw_circle(hover + Vector2(cos(angle) * 31, sin(angle) * 20), 2.4, Color("#e0ffff"))
+		draw_circle(hover + Vector2(cos(angle) * 31, sin(angle) * 20), 2.4, Color("#ffb665") if ember else Color("#e0ffff"))
 
 
 func _beetle(step: float) -> void:

@@ -7,6 +7,11 @@ signal collected(item: Item)
 const MAX_SLOTS: int = 5
 var inventory_array: Array[Item] = [null, null, null, null, null]
 var selected_slot: int = 0
+var _surface_query: Callable
+
+
+func bind_terrain(query: Callable) -> void:
+	_surface_query = query
 
 
 func add_item(item: Item) -> bool:
@@ -53,19 +58,22 @@ func spawn_pickup(kind: StringName, world_position: Vector2) -> Area2D:
 func drop_item(index: int, player_position: Vector2) -> void:
 	if index < 0 or index >= MAX_SLOTS or inventory_array[index] == null:
 		return
-	if place_item(inventory_array[index], player_position + Vector2(0, 86)) != null:
+	var pickup := place_item(inventory_array[index], player_position)
+	if pickup != null:
+		pickup.call("set_down", self)
 		remove_item(index)
 
 
-func throw_item(index: int, player_position: Vector2, mouse_position: Vector2) -> void:
+func throw_item(index: int, hand_position: Vector2, mouse_position: Vector2) -> void:
 	if index < 0 or index >= MAX_SLOTS or inventory_array[index] == null:
 		return
 	var item: Item = inventory_array[index]
 	if not item.throwable:
 		return
-	var pickup: Area2D = place_item(item, player_position)
+	# Aim from the hand, but the terrain under the throw starts at the player's feet.
+	var pickup: Area2D = place_item(item, (get_parent() as Node2D).global_position)
 	if pickup != null:
-		pickup.call("throw", player_position.direction_to(mouse_position))
+		pickup.call("throw", hand_position.direction_to(mouse_position), self)
 		remove_item(index)
 
 
@@ -82,4 +90,5 @@ func place_item(item: Item, world_position: Vector2) -> Area2D:
 	pickup.set("item", item)
 	pickup.position = world.to_local(world_position)
 	world.add_child(pickup)
+	pickup.call("bind_terrain", _surface_query)
 	return pickup

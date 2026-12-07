@@ -2,7 +2,7 @@ class_name TrailLandmark
 extends Node2D
 
 ## World-space waystones and the two travelers who tend the trail.
-enum Kind { STONE, BEACON, GUIDE, MEDIC, CACHE, FUSE_CASE, RECEIVER }
+enum Kind { STONE, REMAINS, GUIDE, MEDIC, CACHE, FIELD_CASE, RECEIVER }
 
 const INK := Color("#202b2b")
 const STONE := Color("#697473")
@@ -13,12 +13,6 @@ var lit: bool = false
 var phase: float = 0.0
 var number: int = 0
 var signal_lamp: PointLight2D
-var is_objective: bool = false:
-	set(value):
-		if is_objective == value:
-			return
-		is_objective = value
-		queue_redraw()
 
 
 func _ready() -> void:
@@ -33,19 +27,15 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.28))
-	draw_circle(Vector2.ZERO, 59 if kind == Kind.BEACON else 43, Color(0.06, 0.09, 0.10, 0.32))
+	draw_circle(Vector2.ZERO, 59 if kind == Kind.REMAINS else 43, Color(0.06, 0.09, 0.10, 0.32))
 	draw_set_transform(Vector2.ZERO)
-	if is_objective:
-		# A live pilot glints beside the object, visible when the compass brings it on screen.
-		var glint := Vector2(-32, -40)
-		var intensity := 0.62 + 0.38 * sin(phase)
-		draw_circle(glint, 13, Color(EMBER, 0.09 * intensity))
-		draw_circle(glint, 6, Color(EMBER, 0.35 * intensity))
-		draw_circle(glint, 2.5, Color("#ffe4aa"))
+	if kind == Kind.REMAINS:
+		_draw_kiln()
+		return
 	if kind == Kind.RECEIVER:
 		_draw_receiver()
 		return
-	if kind == Kind.FUSE_CASE:
+	if kind == Kind.FIELD_CASE:
 		_draw_case()
 		return
 	if kind == Kind.CACHE:
@@ -59,8 +49,6 @@ func _draw() -> void:
 	if kind in [Kind.GUIDE, Kind.MEDIC]:
 		_draw_traveler()
 		return
-	var scale_factor := 1.45 if kind == Kind.BEACON else 1.0
-	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * scale_factor)
 	draw_colored_polygon(PackedVector2Array([Vector2(-45, 0), Vector2(-40, -13), Vector2(36, -18), Vector2(47, -3), Vector2(38, 4), Vector2(-33, 6)]), INK)
 	draw_colored_polygon(PackedVector2Array([Vector2(-29, -8), Vector2(-24, -77), Vector2(-9, -99), Vector2(13, -95), Vector2(27, -70), Vector2(31, -10), Vector2(7, -3)]), INK)
 	draw_colored_polygon(PackedVector2Array([Vector2(-22, -13), Vector2(-18, -74), Vector2(-7, -92), Vector2(9, -89), Vector2(18, -66), Vector2(15, -12)]), STONE)
@@ -79,6 +67,29 @@ func _draw() -> void:
 		draw_line(Vector2(x - 1, -28), Vector2(x, -21), LIGHT, 1.8)
 
 
+## An abandoned loading crane is visible above the slag. The cuff is the same ochre as the field report.
+func _draw_kiln() -> void:
+	var soot := Color("#272626")
+	var iron := Color("#74635a")
+	draw_colored_polygon(PackedVector2Array([Vector2(-99, 4), Vector2(-85, -30), Vector2(-39, -42), Vector2(18, -34), Vector2(82, -17), Vector2(110, 8), Vector2(45, 19), Vector2(-74, 15)]), soot)
+	for i: int in 3:
+		for j: int in 4:
+			var brick := Rect2(-72 + j * 31 + (i % 2) * 7, -22 - i * 13, 30, 12)
+			draw_rect(brick, Color("#6a5044") if (j + i) % 3 == 0 else Color("#4c403b"))
+	draw_line(Vector2(-48, -12), Vector2(-55, -129), soot, 16)
+	draw_line(Vector2(-56, -125), Vector2(43, -101), iron, 9)
+	draw_line(Vector2(-49, -74), Vector2(15, -107), soot, 6)
+	draw_line(Vector2(38, -100), Vector2(28, -50), Color("#aaa69a"), 2)
+	draw_arc(Vector2(28, -48), 6, 0.1, 2.8, 8, iron, 3)
+	var sleeve := PackedVector2Array([Vector2(-4, -15), Vector2(13, -31), Vector2(25, -46), Vector2(41, -38), Vector2(34, -22), Vector2(17, -10), Vector2(2, -7)])
+	draw_colored_polygon(sleeve, Color("#bf975e"))
+	for i: int in 3:
+		draw_line(Vector2(20 - i * 5, -31 + i * 5), Vector2(31 - i * 5, -25 + i * 5), Color("#e6d9b8"), 4)
+	draw_line(Vector2(-2, -12), Vector2(-17, -9), Color("#ba8b73"), 7)
+	for i: int in 4:
+		draw_line(Vector2(-14, -12 + i * 2), Vector2(-22 + absi(i - 1) * 2, -14 + i * 3), Color("#d5aa8b"), 2)
+
+
 func _draw_case() -> void:
 	# The survey satchel is propped against a snapped, orange-tagged line stake.
 	draw_line(Vector2(-31, 0), Vector2(-42, -63), INK, 9.0)
@@ -91,8 +102,9 @@ func _draw_case() -> void:
 	draw_line(Vector2(-21, -18), Vector2(28, -19), Color("#3d342d"), 5.0)
 	for x: int in [-15, 18]:
 		draw_rect(Rect2(x, -25, 4, 15), Color("#d0ae7c"))
-	if not lit:
-		draw_line(Vector2(-3, -28), Vector2(12, -29), Color("#edcd86"), 5)
+	var page := PackedVector2Array([Vector2(-13,-28), Vector2(10,-36), Vector2(18,-23), Vector2(-6,-19)])
+	draw_colored_polygon(page, Color("#d7ccaa"))
+	draw_line(Vector2(-5,-27), Vector2(8,-31), Color("#864c3b"), 2)
 
 
 func _draw_receiver() -> void:

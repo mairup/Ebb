@@ -1,44 +1,37 @@
 # Ebb
-Ebb je 2D igra iz ptičje perspektive, kjer se igralec pomika skozi proceduralni teren,
-medtem pa konstanto izgublja življenje. Življenje pridobi (ali izgubi) s pomočjo hrane in tako
-imenovanih pickupov, na voljo ima tudi razne power-upe, ki ga naredijo močnejšega in mu
-podarijo različne predmete (hitrost, počasnejše izčrpavanje življenja, obleke ...). Na terenu so
-tudi sovražniki, ki igralca napadajo. Igralec lahko pred sovražniki beži ali pa se jim izogne z
-dodge-rollom. V igri so tudi prisotni različni tipi terena (zimski, poletni itd.).
+Ebb je 2D preživetvena igra v Godotu. Zbudiš se ob taborni svetilki, kjer ti je Mara povezala rano. Žival ti je odnesla roko. Cilj pohoda je, da jo najdeš in do takrat ostaneš živ.
 
-## Igralni preizkus · The Waystone Trail
+## Kako igrati
 
-Začneš s 100 HP in kosom mesa. Pri svetilki v Travinju z **E** ogovori Maro.
-Pogreša dva člana odprave. Ob oranžnih oznakah poišči tehnikovo torbo in
-odnesi medeninasto varovalko do radia z visoko anteno. Oglasi se posadka iz peči.
-Kompas kaže naslednji cilj, **J** odpre terenski dnevnik z dosedanjimi namigi.
-V Močvirju prižgi kamen Reed. V Ledu poišči zdravnika Iva, ki hrani ključ
-za kamen Frost. V skalnem kamnolomu prižgi še Flint. Pri svetilniku nato
-pokliči posadko in premagaj Lava Golema, da ji odpreš pot domov.
-Če ti prej zmanjka življenja, lahko začneš nov pohod z drugim semenom sveta.
+Svet nastaja po kosih, ko raziskuješ. Oranžne oznake kažejo staro geodetsko pot proti vzhodu. Lahko ji slediš, prečkaš reko po plitvini ali zaviješ v divjino po zaloge. Svetlejša voda s prodniki označuje prehod, temna globoka voda zapira pot. Ob bregu lahko poiščeš drug prehod. Na kopnem lahko tečeš.
 
-Življenje odteka s hitrostjo 0,27 HP na sekundo. Krvavi strel stane 1 HP,
-izmik 3 HP. Volku lahko uideš, pri pajku se izogni izstrelkom, ledeni duh
-te ob zadetku upočasni, skalni hrošč pa te z naletom odbije. Golem
-izmenjuje pahljačo magme in udarec iz tal. Krog na tleh pokaže mesto udarca.
-Na ledenem odseku je zdravnik z dodatno zalogo. Ob poti sta tudi dva zaboja
-z zalogami. Škrat ti lahko ukrade predmet. Če ga premagaš, ga dobiš nazaj.
+Mara, zdravnik Ivo, terensko poročilo in radijski sprejemnik ti lahko povedo, kje je kdo nazadnje videl žival. **J** odpre dnevnik z opažanji. Obpotne kamne lahko prižgeš v poljubnem vrstnem redu, da jih boš lažje prepoznal ob vrnitvi. V zapuščenih zavetiščih lahko preiščeš omarico. Kar ne gre v torbo, ostane tam za pozneje.
 
-V torbi je pet mest. Zaloge pobiraš s hojo čeznje. Fresh Meat vrne 25 HP.
-Salted Jerky za 12 sekund ustavi naravno izgubo HP. Wild Berries vrnejo 50 HP
-ali vzamejo 10 HP z enako verjetnostjo. Soda Can omogoči šest sekund
-brezplačnega streljanja. Frozen Berry za 12 sekund obnovi polno hitrost izmika
-na snegu. Red Button počisti bližnje sovražne izstrelke.
+Začneš s 100 HP in kosom mesa. Vsako sekundo izgubiš 0,27 HP. Krvavi strel stane 1 HP, izmik pa 3 HP. Volku lahko uideš. Če želiš streljati, se ustavi in pomeri. Škratu lahko z zmago v boju vzameš nazaj ukraden predmet.
+
+V torbi je pet mest. Med raziskovanjem lahko najdeš osem vrst zalog.
+
+| Predmet | Učinek |
+|---|---|
+| Fresh Meat | Takoj povrne 25 HP. |
+| Salted Jerky | Za 12 sekund ustavi naravno izgubo HP. |
+| Wild Berries | Z enako verjetnostjo povrnejo 50 HP ali vzamejo 10 HP. |
+| Soda Can | Za šest sekund lahko streljaš brez porabe HP. |
+| Red Button | Odstrani bližnje sovražne izstrelke. |
+| Carrot | Za 12 sekund razkadi močvirsko meglo. |
+| Frozen Berry | Za 12 sekund povrne običajno hitrost izmika na snegu. |
+| Dragon Fruit | V lavi prestreže en padajoč kamen. Zaščita preneha, ko zapustiš lavo. |
 
 | Ukaz | Dejanje |
 |---|---|
 | WASD ali puščice | Premikanje |
-| Miška in levi klik | Merjenje in streljanje. Za zaporedne strele drži gumb. |
-| Preslednica | Izmik v smeri gibanja ali proti kazalcu, kadar stojiš |
-| E | Pogovor, odpiranje zaboja ali aktivacija kamna in svetilnika |
+| Shift med hojo | Tek na kopnem |
+| Levi klik | Ko se ustaviš, streljaš proti kazalcu. Drži gumb za zaporedne strele. |
+| Preslednica | Izmik |
+| E | Pogovor, preiskovanje ali uporaba bližnjega predmeta |
 | 1–5 in F | Izbira mesta v torbi in uporaba predmeta |
 | G ali Q | Odloži predmet ali ga vrzi proti kazalcu |
-| J ali Esc | Odpri terenski dnevnik in ustavi igro, ali se vrni na pot |
+| J ali Esc | Odpri dnevnik in ustavi igro, ali se vrni na pot |
 
 ### Zagon
 
@@ -48,8 +41,7 @@ ali **F5** za zagon projekta. Igra uporablja izris GL Compatibility.
 Seme je prikazano med premorom in ob koncu pohoda. Za ponovitev znanega
 sveta zaženi `Ebb.exe -- --seed=2026`.
 
-Avtomatizirani preizkus prehodi vse regije, prižge kamne, premaga golema
-in preveri premor, poraz ter ponovni zagon.
+Avtomatizirani preizkus prehodi vse regije in najde roko brez obveznih pogovorov. Preveri tudi neobvezna odkritja, premor, poraz in ponovni zagon.
 
 ```sh
 godot --headless --path . --import

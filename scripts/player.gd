@@ -5,19 +5,27 @@ signal shot_fired(origin: Vector2, direction: Vector2)
 signal pulse_requested(center: Vector2)
 signal died
 signal notice(message: String)
+signal footstep
+signal region_changed(next_region: int)
 signal fly_mode_changed(enabled: bool)
 signal fly_tier_changed(tier: FlyTier)
 
 enum FlyTier { OFF, FLY, HYPER_FLY }
 
 # First-playtest costs share one health reserve with incoming damage.
-const SPEED: float = 400.0
-const DRAIN_PER_SECOND: float = 0.6
+# A tile takes about a third of a second to cross; stopping takes two tenths or less.
+const SPEED: float = 178.0
+const WALK_ACCELERATION: float = 1030.0
+const WALK_BRAKING: float = 1220.0
+const STRIDE: float = 91.0
+const DRAIN_PER_SECOND: float = 0.27
 const SHOT_COST: float = 1.0
 const DODGE_COST: float = 3.0
-const SHOT_INTERVAL: float = 0.25
-const DODGE_TIME: float = 0.21
-const DODGE_COOLDOWN: float = 0.7
+const SHOT_INTERVAL: float = 0.52
+# A committed sidestep clears the golem's strike even on the edge of its warning.
+const DODGE_TIME: float = 0.34
+const DODGE_SPEED: float = 490.0
+const DODGE_COOLDOWN: float = 1.15
 const SHOT_OFFSET := Vector2(0, -38)
 const FLY_SPEED: float = 2000.0
 const HYPER_FLY_SPEED: float = 10000.0
@@ -30,7 +38,11 @@ const HYPER_FLY_TINT := Color(1.0, 0.72, 0.95, 0.75)
 
 var max_hp: float = 100.0
 var hp: float = 100.0
-var region: int = 0
+var region: int = 0:
+	set(value):
+		if region != value:
+			region = value
+			region_changed.emit(value)
 var jerky_left: float = 0.0
 var soda_left: float = 0.0
 var frozen_berry_left: float = 0.0
@@ -42,6 +54,8 @@ var _shot_cooldown: float = 0.0
 var _pulse_left: float = 0.0
 var _roll_direction: Vector2 = Vector2.RIGHT
 var _knockback: Vector2 = Vector2.ZERO
+var _walking_velocity: Vector2 = Vector2.ZERO
+var _stride_distance: float = STRIDE * 0.5
 var _shoot_held: bool = false
 var _food_rng := RandomNumberGenerator.new()
 
@@ -87,10 +101,11 @@ func _physics_process(delta: float) -> void:
 	if hp <= 0.0:
 		return
 	var direction: Vector2 = Input.get_vector("left", "right", "up", "down")
-	_play_walk(direction)
 	if fly_mode:
+		_play_walk(direction)
 		var active_speed: float = hyper_fly_speed if fly_tier == FlyTier.HYPER_FLY else fly_speed
 		velocity = Vector2.ZERO
+		_walking_velocity = Vector2.ZERO
 		global_position += direction * active_speed * delta
 		return
 
@@ -109,18 +124,30 @@ func _physics_process(delta: float) -> void:
 	if hp <= 0.0:
 		return
 
-	if _roll_left > 0.0:
+	var rolling := _roll_left > 0.0
+	var shoved := _knockback.length_squared() > 1.0
+	if rolling:
 		var snow_factor: float = 0.58 if region == 2 and frozen_berry_left <= 0.0 else 1.0
-		velocity = _roll_direction * SPEED * 2.8 * snow_factor
+		velocity = _roll_direction * DODGE_SPEED * snow_factor
 		_roll_left = maxf(0.0, _roll_left - delta)
 		var progress: float = 1.0 - _roll_left / DODGE_TIME
 		animated_sprite.rotation = signf(_roll_direction.x if _roll_direction.x != 0.0 else 1.0) * sin(progress * PI) * 0.47
 	else:
-		velocity = direction * SPEED * (0.65 if _slow_left > 0.0 else 1.0)
+		var target := direction * SPEED * (0.65 if _slow_left > 0.0 else 1.0)
+		var acceleration := WALK_BRAKING if direction.is_zero_approx() else WALK_ACCELERATION
+		_walking_velocity = _walking_velocity.move_toward(target, acceleration * delta)
+		velocity = _walking_velocity
 		animated_sprite.rotation = 0.0
+	_play_walk(_roll_direction if rolling else _walking_velocity)
 	velocity += _knockback
 	_knockback = _knockback.move_toward(Vector2.ZERO, 2100.0 * delta)
+	var before := global_position
 	move_and_slide()
+	if not rolling and not shoved:
+		_stride_distance += before.distance_to(global_position)
+		if _stride_distance >= STRIDE:
+			_stride_distance = fmod(_stride_distance, STRIDE)
+			footstep.emit()
 
 	if not Input.is_action_pressed("blood_shot"):
 		_shoot_held = false
@@ -137,16 +164,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _play_walk(direction: Vector2) -> void:
-	if direction == Vector2.ZERO:
+	animated_sprite.speed_scale = 0.62 if not direction.is_zero_approx() else 0.80
+	if direction.is_zero_approx():
 		animated_sprite.play("idle")
-	elif direction.x > 0.0:
-		animated_sprite.play("walk_right")
-	elif direction.x < 0.0:
-		animated_sprite.play("walk_left")
-	elif direction.y > 0.0:
-		animated_sprite.play("walk_down")
+	elif absf(direction.x) >= absf(direction.y):
+		animated_sprite.play("walk_right" if direction.x > 0.0 else "walk_left")
 	else:
-		animated_sprite.play("walk_up")
+		animated_sprite.play("walk_down" if direction.y > 0.0 else "walk_up")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -206,6 +230,7 @@ func _begin_dodge() -> void:
 		direction = (global_position + SHOT_OFFSET).direction_to(get_global_mouse_position())
 	_roll_direction = direction if direction != Vector2.ZERO else Vector2.RIGHT
 	_knockback = Vector2.ZERO
+	_walking_velocity = Vector2.ZERO
 	_roll_left = DODGE_TIME
 	_roll_cooldown = DODGE_COOLDOWN
 	_change_hp(-DODGE_COST)

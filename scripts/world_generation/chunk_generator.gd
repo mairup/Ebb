@@ -17,6 +17,7 @@ var _elevation_field: NoiseField
 var _humidity_field: NoiseField
 var _temperature_field: NoiseField
 var _evil_field: NoiseField
+var _habitat := FastNoiseLite.new()
 
 
 func _init(
@@ -54,6 +55,9 @@ func _init(
 	_humidity_field = _fields.get(WorldGenConfig.HUMIDITY_CHANNEL, null)
 	_temperature_field = _fields.get(WorldGenConfig.TEMPERATURE_CHANNEL, null)
 	_evil_field = _fields.get(WorldGenConfig.EVIL_CHANNEL, null)
+	_habitat.seed = world_seed.noise_seed("habitat")
+	_habitat.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_habitat.frequency = 0.095
 
 
 ## Converts a local pixel position in the tile grid to an integer tile coordinate.
@@ -229,29 +233,54 @@ func sample_effective_chunk_field(channel: String, chunk_coord: Vector2i) -> Pac
 	return values
 
 
-## Samples the expedition surface, reserving a dry approach around the trail
-## before applying the existing elevation and climate model to the backcountry.
+## A continuous field connects forest stands, reed beds and exposed rock across chunk seams.
+func habitat_at(tile_coord: Vector2i) -> float:
+	return _habitat.get_noise_2d(tile_coord.x, tile_coord.y)
+
+
+## Carves a dry winding trail into the streamed terrain. Each sector has a different
+## geological formation along its approach, with noise breaking up its edges.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
 	var at: Vector2 = (Vector2(tile_coord) + Vector2(0.5, 0.5)) * ExpeditionRoute.TILE_SIZE
 	var region: int = ExpeditionRoute.region_at(at, world_seed.master_seed)
 	var offset: float = at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed)
-	var trail_distance: float = absf(offset)
-	if trail_distance < 80.0 + 14.0 * sin(at.x / 135.0):
+	var distance: float = absf(offset)
+	var width: float = ExpeditionRoute.trail_width(at.x, region, world_seed.master_seed)
+	var side_track: float = ExpeditionRoute.side_track_offset(at.x, region)
+	if distance < width or (side_track != 0.0 and absf(offset - side_track) < 52.0):
 		return BiomeData.TRAILS[region]
-	if region == 4 and trail_distance > 225.0:
-		# Black crust and orange fissures are visible from the final trail on every seed.
-		var phase: float = float(world_seed.master_seed & 255) * TAU / 256.0
-		var wave: float = sin(at.x / 320.0 + phase)
-		var rift: float = -390.0 + 98.0 * wave if offset < 0.0 else 510.0 + 160.0 * sin(at.x / 475.0 - phase)
-		var width: float = 63.0 + 38.0 * sin(at.x / 150.0 + phase)
-		var rim_distance: float = absf(offset - rift) - width
-		if rim_distance < 0.0:
-			return BiomeData.Biome.MOLTEN
-		if rim_distance < 54.0:
-			return BiomeData.Biome.CINDER
-	if trail_distance > 225.0 and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold:
-		return BiomeData.Biome.MOLTEN if region == 4 else BiomeData.Biome.WATER
-	return fill_biome if region == 0 else BiomeData.LAND[region]
+	var habitat: float = habitat_at(tile_coord)
+	var phase: float = float(hash(world_seed.master_seed ^ 9751) % 65536) * TAU / 65536.0
+	var lake: bool = distance > maxf(210.0, width + 35.0) and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold
+	match region:
+		0:
+			if lake:
+				return BiomeData.Biome.WATER
+			return BiomeData.Biome.GROVE if habitat < -0.07 else fill_biome
+		1:
+			var current: float = absf(sin(offset / 177.0 + at.x / 660.0 + 1.4 * sin(at.x / 390.0 + phase)) + habitat * 0.7)
+			if lake or current < 0.39:
+				return BiomeData.Biome.WATER
+			return BiomeData.Biome.REEDBANK if current < 0.75 else BiomeData.Biome.SWAMP
+		2:
+			var fissure: float = absf(sin((at.x * 0.54 + at.y) / 230.0 + phase + 1.9 * habitat))
+			if fissure < 0.22:
+				return BiomeData.Biome.CREVASSE
+			return BiomeData.Biome.BLUE_ICE if lake or fissure < 0.66 else BiomeData.Biome.ICE
+		3:
+			var terrace: float = sin((at.y - 0.23 * at.x) / 85.0 + 1.1 * habitat + phase)
+			if terrace < -0.30:
+				return BiomeData.Biome.SCREE
+			return BiomeData.Biome.SHALE if terrace > 0.43 else BiomeData.Biome.ROCKY
+		_:
+			var wave: float = sin(at.x / 310.0 + phase)
+			var rift: float = -345.0 + 110.0 * wave if offset < 0.0 else 430.0 + 135.0 * sin(at.x / 460.0 - phase)
+			var rim: float = absf(offset - rift) - (50.0 + 36.0 * sin(at.x / 170.0 + phase) + habitat * 80.0)
+			if lake or rim < 0.0:
+				return BiomeData.Biome.MOLTEN
+			if rim < 85.0:
+				return BiomeData.Biome.CINDER
+			return BiomeData.Biome.BURNT_CRUST if habitat > 0.12 else BiomeData.Biome.LAVA
 
 
 ## Generates all tiles in [param chunk_coord] as a map from tile coordinate to [enum BiomeData.Biome].

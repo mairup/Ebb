@@ -1,17 +1,21 @@
 extends Control
 
-# Five 66px slots stay centred at the bottom of the project's reference viewport.
-const SLOT_SIZE: int = 66
-const GAP: int = 7
-const BAR_WIDTH: int = PlayerInventory.MAX_SLOTS * SLOT_SIZE + (PlayerInventory.MAX_SLOTS - 1) * GAP
-const INK := Color("#172327")
-const RIM := Color("#66716a")
-const PAPER := Color("#f6efd9")
-const AMBER := Color("#f5cb79")
+## Five quick-access pockets in the lower-right supply case.
+const FRAME := Vector2(70, 77)
+const STEP := 75.0
+const PAPER := Color("#e8e4cf")
+const GREEN := Color("#a9cf91")
+const RIM := Color("#647165")
+const MUTE := Color("#b7c1af")
+const INK := Color("#171e1d")
 var _inventory: PlayerInventory
+var _mono := SystemFont.new()
+var _body := SystemFont.new()
 
 
 func _ready() -> void:
+	_mono.font_names = PackedStringArray(["Consolas", "DejaVu Sans Mono", "monospace"])
+	_body.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
 	var player: Node = get_tree().get_first_node_in_group("player")
 	if player != null:
 		_inventory = player.get_node("Inventory") as PlayerInventory
@@ -22,27 +26,30 @@ func _ready() -> void:
 func _draw() -> void:
 	if _inventory == null:
 		return
-	var font: Font = ThemeDB.fallback_font
-	var selected: Item = _inventory.inventory_array[_inventory.selected_slot]
-	var caption: String = "Slot %d is empty" % (_inventory.selected_slot + 1)
+	var case_rect := Rect2(Vector2.ZERO, size)
+	draw_rect(Rect2(Vector2(3, 4), size), Color(0, 0, 0, 0.3))
+	draw_rect(case_rect, Color(0.055, 0.079, 0.077, 0.96))
+	draw_rect(case_rect, RIM, false, 1.4)
+	var used := PlayerInventory.MAX_SLOTS - _inventory.inventory_array.count(null)
+	draw_string(_mono, Vector2(19, 28), "SUPPLY CASE   %d/5" % used, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, GREEN)
+	var selected := _inventory.inventory_array[_inventory.selected_slot]
+	var caption := "Empty pocket" if selected == null else selected.item_name
+	draw_string(_body, Vector2(18, 61), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 27, PAPER)
 	if selected != null:
-		var hint: String = "F  " + selected.description if not selected.description.is_empty() else "G  Drop"
-		caption = "%s   ·   %s" % [selected.item_name, hint]
-	var caption_width: float = ceilf(font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 21).x) + 32.0
-	draw_rect(Rect2((size.x - caption_width) / 2.0, 0, caption_width, 32), Color("#192328ee"))
-	draw_string(font, Vector2(0, 23), caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, 21, PAPER)
-	var left: float = (size.x - BAR_WIDTH) * 0.5
-	for index: int in PlayerInventory.MAX_SLOTS:
-		var frame := Rect2(left + index * (SLOT_SIZE + GAP), 40.0, SLOT_SIZE, SLOT_SIZE)
-		draw_rect(frame.grow(2.0), Color("#192328b8"))
-		draw_rect(frame, INK)
-		var is_selected: bool = index == _inventory.selected_slot
-		draw_rect(frame, AMBER if is_selected else RIM, false, 3.0 if is_selected else 1.0)
-		var item: Item = _inventory.inventory_array[index]
+		var hint := "F  " + selected.description if not selected.description.is_empty() else "G  Drop item"
+		draw_multiline_string(_body, Vector2(19, 86), hint, HORIZONTAL_ALIGNMENT_LEFT, 251, 20, 2, MUTE)
+	for slot: int in PlayerInventory.MAX_SLOTS:
+		var at := Vector2(283 + slot * STEP, 20)
+		var rect := Rect2(at, FRAME)
+		var active := slot == _inventory.selected_slot
+		draw_rect(rect, Color("#29362d") if active else Color("#171e1c"))
+		draw_rect(rect, GREEN if active else Color("#4b584e"), false, 2.5 if active else 1.0)
+		if active:
+			draw_rect(Rect2(at + Vector2(1, FRAME.y - 5), Vector2(FRAME.x - 2, 4)), GREEN)
+		var item := _inventory.inventory_array[slot]
 		if item != null:
 			var texture: Texture2D = ItemIcons.get_icon(item.item_ID)
 			if texture != null:
-				var fitted: Vector2 = texture.get_size() * (46.0 / maxf(texture.get_width(), texture.get_height()))
-				var position_in_slot: Vector2 = (frame.get_center() + Vector2(2, 1) - fitted / 2.0).round()
-				draw_texture_rect(texture, Rect2(position_in_slot, fitted), false)
-		draw_string(font, frame.position + Vector2(6, 19), str(index + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, AMBER if is_selected else PAPER)
+				var fitted := texture.get_size() * (44.0 / maxf(texture.get_width(), texture.get_height()))
+				draw_texture_rect(texture, Rect2((rect.get_center() + Vector2(3, 3) - fitted / 2.0).round(), fitted), false)
+		draw_string(_mono, at + Vector2(6, 18), str(slot + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GREEN if active else MUTE)

@@ -14,7 +14,8 @@ Art, music and sound effects created for this project are licensed under
 the asset's own folder/README.
 
 The expedition uses Ebb's original player, wolf and terrain artwork.
-The title landscape was generated with OpenAI image generation for this playtest.
+The title landscape, painted ground textures, and field journal portraits and
+equipment stills were generated with OpenAI image generation for this playtest.
 
 ## Third-party assets
 

@@ -8,13 +8,16 @@ dodge-rollom. V igri so tudi prisotni različni tipi terena (zimski, poletni itd
 
 ## Igralni preizkus · The Waystone Trail
 
-Začneš s 100 HP in kosom mesa. V Travinju (Grasslands) srečaš vodiča.
-Pot vodi proti vzhodu. V Močvirju, Ledu in Skalovju po vrsti prižgi kamne
-Reed, Frost in Flint. Kompas kaže proti naslednjemu cilju. Ko gorijo vsi
-trije kamni, pri vulkanskem svetilniku prikliči Lava Golema. Zmagaš, ko pade.
+Začneš s 100 HP in kosom mesa. Pri svetilki v Travinju z **E** ogovori Maro.
+Pogreša dva člana odprave. Ob oranžnih oznakah poišči tehnikovo torbo in
+odnesi medeninasto varovalko do radia z visoko anteno. Oglasi se posadka iz peči.
+Kompas kaže naslednji cilj, **J** odpre terenski dnevnik z dosedanjimi namigi.
+V Močvirju prižgi kamen Reed. V Ledu poišči zdravnika Iva, ki hrani ključ
+za kamen Frost. V skalnem kamnolomu prižgi še Flint. Pri svetilniku nato
+pokliči posadko in premagaj Lava Golema, da ji odpreš pot domov.
 Če ti prej zmanjka življenja, lahko začneš nov pohod z drugim semenom sveta.
 
-Življenje odteka s hitrostjo 0,6 HP na sekundo. Krvavi strel stane 1 HP,
+Življenje odteka s hitrostjo 0,27 HP na sekundo. Krvavi strel stane 1 HP,
 izmik 3 HP. Volku lahko uideš, pri pajku se izogni izstrelkom, ledeni duh
 te ob zadetku upočasni, skalni hrošč pa te z naletom odbije. Golem
 izmenjuje pahljačo magme in udarec iz tal. Krog na tleh pokaže mesto udarca.
@@ -35,7 +38,7 @@ na snegu. Red Button počisti bližnje sovražne izstrelke.
 | E | Pogovor, odpiranje zaboja ali aktivacija kamna in svetilnika |
 | 1–5 in F | Izbira mesta v torbi in uporaba predmeta |
 | G ali Q | Odloži predmet ali ga vrzi proti kazalcu |
-| Esc | Premor ali vrnitev na pot |
+| J ali Esc | Odpri terenski dnevnik in ustavi igro, ali se vrni na pot |
 
 ### Zagon
 

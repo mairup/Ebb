@@ -88,5 +88,6 @@ script = ExtResource("2_lnu2h")
 tile_set = SubResource("TileSet_yqjtg")
 
 [node name="User interface" type="CanvasLayer" parent="." unique_id=23504465]
+layer = 2
 
 [node name="InventoryScreen" parent="User interface" unique_id=605690316 groups=["inventoryUI"] instance=ExtResource("6_p57ef")]

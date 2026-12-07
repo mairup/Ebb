@@ -19,14 +19,21 @@ func _run() -> void:
 	_check(paused and hud.screen == ExpeditionHUD.Screen.TITLE, "title holds the simulation")
 	_key(KEY_ENTER)
 	await physics_frame
+	_check(hud.destination == "Speak to Mara", "opening lead points to the guide")
+	var combat: Node = game.get("combat")
+	player._fire(player.position + Vector2.LEFT * 700)
+	_check(combat.projectiles.size() == 1, "can fire a practice shot in camp")
+	for i: int in 65:
+		await physics_frame
+	_check(combat.projectiles.is_empty() and not combat.encounters_awake, "practice shots expire during the quiet opening")
 	_key(KEY_E)
 	_check(paused and hud.screen == ExpeditionHUD.Screen.DIALOGUE, "guide conversation opens")
 	_key(KEY_E)
-	_key(KEY_ESCAPE)
+	_key(KEY_J)
 	var resting_hp := player.hp
 	for i: int in 10:
 		await physics_frame
-	_check(paused and player.hp == resting_hp, "pause holds health steady")
+	_check(paused and player.hp == resting_hp and hud.journal_notes.size() == 1, "field journal retains the clue and pauses health")
 	_key(KEY_ESCAPE)
 
 	# Visit out of order, then restore camp before the timed walking playthrough.
@@ -45,19 +52,30 @@ func _run() -> void:
 	_check(caches[0].lit and game.get_child_count() == world_nodes + 2, "cache releases its two supplies only once")
 	player.position = camp
 
-	for stage: int in range(1, 5):
-		var destination := ExpeditionRoute.point(stage, world.seed_value)
-		var ticks := 0
-		while player.global_position.distance_to(destination) > 85.0 and ticks < 800 and player.hp > 0.0:
-			var heading := player.global_position.direction_to(destination)
-			_walk(heading)
-			if player.hp < 66.0:
-				_eat_meat(player)
-			await physics_frame
-			ticks += 1
-		_walk(Vector2.ZERO)
+	var case_site := game.get("_case") as TrailLandmark
+	var receiver := game.get("_receiver") as TrailLandmark
+	player.position = receiver.position
+	_key(KEY_E)
+	_check(hud.destination == "Find the brass fuse", "the receiver cannot be restored without the fuse")
+	_key(KEY_E)
+	player.position = camp
+	for stop: TrailLandmark in [case_site, receiver]:
+		await _walk_to(player, stop.position, world.seed_value)
 		_key(KEY_E)
-		_check(ticks < 800 and player.hp > 0.0, "reached stage %d on foot" % stage)
+		_check(paused and hud.screen == ExpeditionHUD.Screen.DIALOGUE, "evidence opens for inspection")
+		_key(KEY_E)
+	_check(case_site.lit and receiver.lit and hud.destination == "Light the Reed Waystone", "case and receiver lead to the first stone")
+	for stage: int in range(1, 5):
+		if stage == 2:
+			_check(hud.destination == "Find Ivo's snow shelter", "Reed light points the player to Ivo")
+			var medic := game.get("_medic") as TrailLandmark
+			await _walk_to(player, medic.position, world.seed_value)
+			_key(KEY_E)
+			_key(KEY_E)
+			_check(hud.destination == "Light the Frost Waystone", "the medic gives the frost key")
+		var destination := ExpeditionRoute.point(stage, world.seed_value)
+		await _walk_to(player, destination, world.seed_value)
+		_key(KEY_E)
 		if stage < 4:
 			_check(hud.stones == stage, "lit stone %d" % stage)
 	var boss := game.get("_boss") as Node2D
@@ -71,7 +89,7 @@ func _run() -> void:
 				_eat_meat(player)
 			var target_screen: Vector2 = boss.get_global_transform_with_canvas().origin
 			_fire_at(target_screen)
-			for i: int in 17:
+			for i: int in ceili(ExpeditionPlayer.SHOT_INTERVAL * 60) + 2:
 				await physics_frame
 	_check(hud.screen == ExpeditionHUD.Screen.VICTORY and paused, "blood shots defeat golem and end run")
 	print("End of trail: %d seconds, %.1f HP, %d stones, %d kills" % [int(hud.elapsed), player.hp, hud.stones, hud.kills])
@@ -98,6 +116,22 @@ func _check(condition: bool, description: String) -> void:
 	if not condition:
 		failures += 1
 		push_error(description)
+
+
+func _walk_to(player: ExpeditionPlayer, destination: Vector2, world_seed: int) -> void:
+	var ticks := 0
+	while player.position.distance_to(destination) > 70.0 and ticks < 2400 and player.hp > 0.0:
+		var guide := destination
+		if destination.x - player.position.x > 200.0:
+			var look_ahead := player.position.x + 155.0
+			guide = Vector2(look_ahead, ExpeditionRoute.center_y(look_ahead, world_seed))
+		_walk(player.global_position.direction_to(guide))
+		if player.hp < 66.0:
+			_eat_meat(player)
+		await physics_frame
+		ticks += 1
+	_walk(Vector2.ZERO)
+	_check(player.position.distance_to(destination) <= 70.0 and player.hp > 0.0, "walked the live trail to %s" % destination)
 
 
 func _walk(direction: Vector2) -> void:

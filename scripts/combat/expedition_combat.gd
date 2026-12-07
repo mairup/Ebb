@@ -16,6 +16,7 @@ const SHOT_HIT_MARGIN := 5.0
 const ALERT_DISTANCE := 720.0 # Start pursuit just inside a typical camera width.
 
 var target: CharacterBody2D
+var encounters_awake: bool = true
 var enemies: Array[Enemy] = []
 var projectiles: Array[Shot] = []
 
@@ -62,6 +63,8 @@ func _physics_process(delta: float) -> void:
 	var center: Vector2 = target.global_position + PLAYER_CENTER
 	var origin: Vector2 = target.global_position + ExpeditionPlayer.SHOT_OFFSET
 	for enemy: Enemy in enemies:
+		if not encounters_awake and not enemy.engaged:
+			continue
 		var shot_reach: float = SHOT_SPEED * SHOT_LIFETIME + enemy.hit_radius + SHOT_HIT_MARGIN
 		var retaliating: bool = (enemy.engaged and enemy.health < enemy.max_health
 			and enemy.global_position.distance_squared_to(origin) <= shot_reach * shot_reach)
@@ -124,10 +127,10 @@ func _hit_first_enemy(start: Vector2, finish: Vector2, damage: float) -> bool:
 
 func _enemy_projectile(kind: StringName, origin: Vector2, direction: Vector2) -> void:
 	match kind:
-		&"web": _add_shot(kind, origin, direction, 295.0, 7.0, 2.45)
-		&"heavy_web": _add_shot(kind, origin, direction, 295.0, 10.0, 2.45)
-		&"thorn": _add_shot(kind, origin, direction, 380.0, 8.0, 1.65)
-		&"magma": _add_shot(kind, origin, direction, 310.0, 11.0, 2.65)
+		&"web": _add_shot(kind, origin, direction, 205.0, 7.0, 3.35)
+		&"heavy_web": _add_shot(kind, origin, direction, 205.0, 10.0, 3.35)
+		&"thorn": _add_shot(kind, origin, direction, 262.0, 8.0, 2.35)
+		&"magma": _add_shot(kind, origin, direction, 235.0, 11.0, 3.45)
 
 
 func _add_shot(kind: StringName, origin: Vector2, direction: Vector2, speed: float, damage: float, life: float) -> void:

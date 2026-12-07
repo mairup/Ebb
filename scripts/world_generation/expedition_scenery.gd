@@ -1,16 +1,23 @@
 class_name ExpeditionScenery
 extends Node2D
 
-## One cached canvas per streamed chunk. Props are rooted at their base and
-## drawn back to front. The trail is reserved for pickups, actors and markers.
-
+## Cached chunk dressing. Ground traces follow the world-space road and fold
+## across chunk edges. Large ruins reserve a footprint among the seeded stands.
 const SHEET: Texture2D = preload("res://assets/expedition_scenery.png")
 const FLECKS: Texture2D = preload("res://assets/ground_flecks.png")
+const RUINS: Texture2D = preload("res://assets/trail_ruins.png")
 const FRAME := Vector2(48, 64)
 const FEET := Vector2(24, 58)
+const RUIN_FRAME := Vector2(192, 144)
+# Set pieces sit beside the guide, the lock, medic, quarry and final beacon.
+const STATION_OFFSETS := [-285.0, -265.0, -650.0, -260.0, -320.0]
 
 var _sources: Array[Rect2] = []
 var _destinations: Array[Rect2] = []
+var _sites: Dictionary[int, Vector2] = {}
+var _route_marks: Array[Transform2D] = []
+var _route_regions := PackedInt32Array()
+var _route_indices := PackedInt32Array()
 var _chunk_edge: float
 
 
@@ -24,12 +31,31 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 	position = Vector2(origin * tile_size)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	var chunk_bounds := Rect2(position, Vector2.ONE * _chunk_edge)
+	_place_road_traces(chunk_bounds, seed_value)
+	var footprints: Array[Rect2] = []
+	for stage: int in 5:
+		var station_x: float = ExpeditionRoute.point(stage, seed_value).x + STATION_OFFSETS[stage]
+		var at := Vector2(station_x, ExpeditionRoute.center_y(station_x, seed_value) - 117.0)
+		var footprint := Rect2(at - Vector2(210, 230), Vector2(420, 265))
+		if footprint.intersects(chunk_bounds):
+			footprints.append(footprint)
+		if chunk_bounds.has_point(at):
+			_sites[stage] = at - position
 	for y: int in size:
 		for x: int in size:
 			var local := Vector2(x + rng.randf(), y + rng.randf()) * tile_size
 			var at: Vector2 = position + local
+			var obscures_ruin := false
+			for footprint: Rect2 in footprints:
+				if footprint.has_point(at):
+					obscures_ruin = true
+					break
+			if obscures_ruin:
+				continue
+			var tile := origin + Vector2i(x, y)
 			var region: int = ExpeditionRoute.region_at(at, seed_value)
-			var surface: BiomeData.Biome = cells[origin + Vector2i(x, y)]
+			var surface: BiomeData.Biome = cells[tile]
 			var density: float = rng.randf()
 			var variant: int
 			var scale_factor: float
@@ -39,28 +65,88 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 				region = 6 if surface == BiomeData.Biome.MOLTEN else 5
 				variant = rng.randi_range(0 if region == 5 else 2, 5)
 				scale_factor = rng.randf_range(1.0, 1.7)
-			elif absf(at.y - ExpeditionRoute.center_y(at.x, seed_value)) < 147.0:
-				if density > 0.13:
+			elif surface == BiomeData.Biome.CREVASSE:
+				continue
+			elif surface in BiomeData.TRAILS or absf(at.y - ExpeditionRoute.center_y(at.x, seed_value)) < 152.0:
+				if density > 0.06:
 					continue
 				variant = 5
-				scale_factor = rng.randf_range(0.65, 1.05)
+				scale_factor = rng.randf_range(0.65, 1.0)
 			else:
-				if density < 0.054:
+				var thicket := smoothstep(-0.25, 0.35, -generator.habitat_at(tile))
+				if density < lerpf(0.012, 0.20, thicket):
 					variant = rng.randi_range(0, 1)
-					scale_factor = rng.randf_range(1.65, 2.45)
-				elif density < 0.21:
+					scale_factor = rng.randf_range(1.9, 3.35)
+				elif density < lerpf(0.09, 0.40, thicket):
 					variant = rng.randi_range(2, 3)
-					scale_factor = rng.randf_range(1.1, 1.7)
-				elif density < 0.53:
+					scale_factor = rng.randf_range(1.25, 2.0)
+				elif density < lerpf(0.19, 0.60, thicket):
 					variant = rng.randi_range(4, 5)
-					scale_factor = rng.randf_range(0.9, 1.6)
+					scale_factor = rng.randf_range(1.0, 1.65)
 				else:
 					continue
 			_sources.append(Rect2(Vector2(variant, region) * FRAME, FRAME))
 			_destinations.append(Rect2((local - FEET * scale_factor).round(), (FRAME * scale_factor).round()))
 
 
+func _place_road_traces(bounds: Rect2, seed_value: int) -> void:
+	# A globally numbered sleeper belongs to exactly one chunk on both axes.
+	const GAP: float = 24.0
+	for index: int in range(ceili(bounds.position.x / GAP), ceili(bounds.end.x / GAP)):
+		var x := index * GAP
+		var at := Vector2(x, ExpeditionRoute.center_y(x, seed_value))
+		if not bounds.has_point(at):
+			continue
+		var region := ExpeditionRoute.region_at(at, seed_value)
+		var from_station: float = x - ExpeditionRoute.point(region, seed_value).x
+		var t: float = float(hash(index ^ seed_value) % 1000) / 1000.0
+		if region == 1 and absf(from_station) > 370.0:
+			continue
+		if region == 3 and absf(from_station + 180.0) > 620.0:
+			continue
+		if region in [0, 2, 4] and t < (0.50 if region == 0 else 0.80):
+			continue
+		var tangent := Vector2(24.0, ExpeditionRoute.center_y(x + GAP, seed_value) - at.y)
+		_route_marks.append(Transform2D(tangent.angle(), at - position))
+		_route_regions.append(region)
+		_route_indices.append(index)
+
+
 func _draw() -> void:
 	draw_texture_rect(FLECKS, Rect2(Vector2.ZERO, Vector2.ONE * _chunk_edge), true)
+	for i: int in _route_marks.size():
+		var trace := _route_marks[i]
+		var index: int = _route_indices[i]
+		draw_set_transform(trace.origin, trace.get_rotation())
+		match _route_regions[i]:
+			0:
+				var offset: float = 20.0 if posmod(index, 3) == 0 else -23.0
+				draw_line(Vector2(-9, offset), Vector2(5, offset + 1), Color("#5c594b88"), 2.0)
+			1:
+				var shift: int = posmod(index * 17, 7) - 3
+				draw_rect(Rect2(-13, -47, 26, 95), Color("#343d38"))
+				draw_rect(Rect2(-12, -43 + shift, 22, 86), Color("#766b55") if posmod(index, 3) else Color("#86775c"))
+				draw_line(Vector2(-10, -38 + shift), Vector2(-10, 38 + shift), Color("#a18c6b"), 2.0)
+				for side: int in [-1, 1]:
+					draw_rect(Rect2(-3, side * 33, 3, 3), Color("#434741"))
+					if posmod(index, 4) == 0:
+						draw_rect(Rect2(-3, side * 49 - 7, 7, 15), Color("#504b3f"))
+						draw_rect(Rect2(-3, side * 49 - 7, 7, 3), Color("#9b8967"))
+			2:
+				var y := 27.0 if posmod(index, 2) else -21.0
+				draw_line(Vector2(-7, y), Vector2(4, y - 2), Color("#829b9b"), 2.0)
+				draw_line(Vector2(4, y), Vector2(8, y + 5), Color("#a1b4ad"), 2.0)
+			3:
+				draw_rect(Rect2(-4, -25, 8, 50), Color("#615447"))
+				for side: int in [-1, 1]:
+					draw_line(Vector2(-13, side * 16), Vector2(13, side * 16), Color("#505552"), 4.0)
+					draw_line(Vector2(-13, side * 16 - 1), Vector2(13, side * 16 - 1), Color("#a39b85"), 1.5)
+			4:
+				draw_line(Vector2(-11, -7), Vector2(6, -15), Color("#604e4a"), 3.0)
+	draw_set_transform(Vector2.ZERO)
 	for i: int in _sources.size():
-		draw_texture_rect_region(SHEET, _destinations[i], _sources[i])
+		draw_texture_rect_region(SHEET, _destinations[i], _sources[i], Color("#d4d7c7"))
+	for stage: int in _sites:
+		var at: Vector2 = _sites[stage]
+		var rect := Rect2(at - Vector2(96, 123) * 2.2, RUIN_FRAME * 2.2)
+		draw_texture_rect_region(RUINS, rect, Rect2(Vector2(stage * RUIN_FRAME.x, 0), RUIN_FRAME))

@@ -29,9 +29,9 @@ func _run() -> void:
 	player._begin_dodge()
 	_contact(thief, center)
 	_check(thief.get("stolen_item") == null and player.inventory.inventory_array[1] == exact_item, "dodging protects the pack")
-	player._physics_process(0.23)
+	player._physics_process(ExpeditionPlayer.DODGE_TIME + 0.02)
 	player.global_position = Vector2.ZERO
-	thief.call("advance", 1.1, center)
+	thief.call("advance", thief.recovery + 0.02, center)
 	thief.global_position = center
 	_contact(thief, center)
 	_check(thief.get("stolen_item") == exact_item and player.inventory.inventory_array[1] == null, "contact transfers exactly the selected resource")
@@ -74,7 +74,7 @@ func _run() -> void:
 
 func _contact(thief: Node2D, target: Vector2) -> void:
 	thief.call("advance", 0.01, target)
-	thief.call("advance", 0.41, target)
+	thief.call("advance", thief.windup + 0.01, target)
 	thief.call("advance", 0.02, target)
 
 

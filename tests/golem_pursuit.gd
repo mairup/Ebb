@@ -29,7 +29,7 @@ func _run() -> void:
 	var hp_after_firing := player.hp
 	_tick(combat, 60)
 	_check(golem.health < golem.max_health, "the edge of the blood shot hits the golem")
-	_tick(combat, 450)
+	_tick(combat, 580)
 	_check(golem.position.distance_to(home) > 300.0, "the struck golem closes to attack range")
 	_check(player.hp < hp_after_firing, "the golem hits a stationary player after closing")
 

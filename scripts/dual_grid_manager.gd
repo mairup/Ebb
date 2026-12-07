@@ -15,17 +15,61 @@ const NEIGHBOR_TO_ATLAS := [
 ]
 # Ground colors are intentionally quieter than enemies, blood shots and the beacon.
 const COLORS := {
-	BiomeData.Biome.GRASS: Color("#799373"), BiomeData.Biome.WATER: Color("#547c83"),
-	BiomeData.Biome.SWAMP: Color("#5e7d72"), BiomeData.Biome.ICE: Color("#bdcfd0"),
-	BiomeData.Biome.ROCKY: Color("#918982"), BiomeData.Biome.LAVA: Color("#75585d"),
-	BiomeData.Biome.CINDER: Color("#57464f"), BiomeData.Biome.MOLTEN: Color("#db774e"),
-	BiomeData.Biome.GRASS_TRAIL: Color("#a49d7f"),
-	BiomeData.Biome.SWAMP_TRAIL: Color("#898d75"), BiomeData.Biome.ICE_TRAIL: Color("#a6bac0"),
-	BiomeData.Biome.ROCKY_TRAIL: Color("#ae9d87"), BiomeData.Biome.LAVA_TRAIL: Color("#9b7770"),
+	BiomeData.Biome.GRASS: Color("#5b6856"), BiomeData.Biome.WATER: Color("#344c50"),
+	BiomeData.Biome.SWAMP: Color("#536357"), BiomeData.Biome.ICE: Color("#a6babb"),
+	BiomeData.Biome.ROCKY: Color("#786d69"), BiomeData.Biome.LAVA: Color("#56484b"),
+	BiomeData.Biome.CINDER: Color("#38363e"), BiomeData.Biome.MOLTEN: Color("#c95d36"),
+	BiomeData.Biome.GRASS_TRAIL: Color("#8f876c"),
+	BiomeData.Biome.SWAMP_TRAIL: Color("#7d7962"), BiomeData.Biome.ICE_TRAIL: Color("#c0c9bc"),
+	BiomeData.Biome.ROCKY_TRAIL: Color("#9d8a76"), BiomeData.Biome.LAVA_TRAIL: Color("#927161"),
+	BiomeData.Biome.GROVE: Color("#45574b"), BiomeData.Biome.REEDBANK: Color("#6a725d"),
+	BiomeData.Biome.BLUE_ICE: Color("#7c9a9f"), BiomeData.Biome.CREVASSE: Color("#505f73"),
+	BiomeData.Biome.SCREE: Color("#665b59"), BiomeData.Biome.SHALE: Color("#92857a"),
+	BiomeData.Biome.BURNT_CRUST: Color("#674e4d"),
 }
 
 var _world: Dictionary = {}
 var _layers: Array[TileMapLayer] = []
+
+# Per-patch mean RGB measured from the painting. Centering the detail on its
+# source color preserves the visible differences between the underlying biomes.
+const PATCH_MEANS: Array[Vector3] = [
+	Vector3(0.249, 0.214, 0.152), Vector3(0.351, 0.273, 0.233),
+	Vector3(0.237, 0.197, 0.181), Vector3(0.509, 0.553, 0.616),
+	Vector3(0.343, 0.324, 0.317), Vector3(0.216, 0.202, 0.206),
+]
+
+
+func _ground_material(patch: int, strength: float) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/terrain_ink.gdshader")
+	material.set_shader_parameter("grain", preload("res://assets/terrain_grain.png"))
+	material.set_shader_parameter("painted_ground", preload("res://assets/painted_ground.jpg"))
+	material.set_shader_parameter("atlas_cell", Vector2(patch % 3, floori(patch / 3.0)))
+	material.set_shader_parameter("mean_ink", PATCH_MEANS[patch])
+	material.set_shader_parameter("paint_strength", strength)
+	return material
+
+
+func _surface_materials() -> Dictionary[int, ShaderMaterial]:
+	var grass := _ground_material(0, 0.59)
+	var trail := _ground_material(1, 0.42)
+	var marsh := _ground_material(2, 0.58)
+	var snow := _ground_material(3, 0.57)
+	var scree := _ground_material(4, 0.64)
+	var basalt := _ground_material(5, 0.67)
+	var liquid := _ground_material(0, 0.0)
+	var surfaces: Dictionary[int, ShaderMaterial] = {}
+	for surface: int in COLORS:
+		match surface:
+			BiomeData.Biome.GRASS, BiomeData.Biome.GROVE: surfaces[surface] = grass
+			BiomeData.Biome.SWAMP, BiomeData.Biome.REEDBANK: surfaces[surface] = marsh
+			BiomeData.Biome.ICE, BiomeData.Biome.BLUE_ICE, BiomeData.Biome.CREVASSE: surfaces[surface] = snow
+			BiomeData.Biome.ROCKY, BiomeData.Biome.SCREE, BiomeData.Biome.SHALE: surfaces[surface] = scree
+			BiomeData.Biome.LAVA, BiomeData.Biome.CINDER, BiomeData.Biome.BURNT_CRUST: surfaces[surface] = basalt
+			BiomeData.Biome.WATER, BiomeData.Biome.MOLTEN: surfaces[surface] = liquid
+			_: surfaces[surface] = trail
+	return surfaces
 
 
 func _ready() -> void:
@@ -45,13 +89,16 @@ func _ensure_initialized() -> bool:
 	var runtime_set := TileSet.new()
 	runtime_set.tile_size = tile_set.tile_size
 	runtime_set.add_source(atlas, 0)
+	var materials := _surface_materials()
 	for mask: int in range(1, 16):
 		var uv: Vector2i = NEIGHBOR_TO_ATLAS[mask] + WHITE_BLOCK
 		atlas.create_tile(uv)
 		for surface: int in COLORS:
 			var id: int = atlas.create_alternative_tile(uv, surface + 1)
 			var color: Color = COLORS[surface]
-			atlas.get_tile_data(uv, id).modulate = Color(color.r / WHITE_VALUE, color.g / WHITE_VALUE, color.b / WHITE_VALUE)
+			var data := atlas.get_tile_data(uv, id)
+			data.modulate = Color(color.r / WHITE_VALUE, color.g / WHITE_VALUE, color.b / WHITE_VALUE)
+			data.material = materials[surface]
 	# Four sampled corners allow at most four distinct surfaces in one display cell.
 	for index: int in 4:
 		var layer := TileMapLayer.new()

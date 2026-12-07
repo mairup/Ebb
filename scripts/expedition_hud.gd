@@ -6,13 +6,22 @@ signal pause_requested
 
 enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT }
 const BASE := Vector2(1920, 1080)
-const PAPER := Color("#f3ebd7")
-const MUTE := Color("#c1c6b7")
-const GOLD := Color("#edbb77")
-const INK := Color("#152524")
-const PANEL := Color(0.055, 0.10, 0.105, 0.91)
+const PAPER := Color("#e8e4cf")
+const STOCK := Color("#d0cbb5")
+const INK := Color("#171e1d")
+const OLIVE := Color("#4c5349")
+const RIM := Color("#647165")
+const MUTE := Color("#b7c1af")
+const GREEN := Color("#a9cf91")
+const AMBER := Color("#e1b06d")
+const RED := Color("#a34436")
+const ALERT := Color("#fc9274")
+const PANEL := Color(0.055, 0.079, 0.077, 0.95)
 const REGIONS := ["Grasslands", "Swamp", "Ice", "Rocky", "Lava"]
-const DIRECTION_NAMES := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
+const DIRECTIONS := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
+# Diagram of the expedition order, printed on the journal's inside cover.
+const MAP_POINTS := [Vector2(1200, 377), Vector2(1300, 326), Vector2(1426, 362), Vector2(1536, 311), Vector2(1654, 346)]
+const MAP_NAMES := ["Camp", "Reed", "Frost", "Flint", "Kiln"]
 
 var screen: Screen = Screen.TITLE
 var hp: float = 100.0
@@ -20,6 +29,7 @@ var max_hp: float = 100.0
 var region: int = 0
 var stones: int = 0
 var destination: String = ""
+var mission: String = "Find the missing survey crew"
 var bearing: Vector2 = Vector2.RIGHT
 var prompt: String = ""
 var status: String = ""
@@ -27,88 +37,136 @@ var elapsed: float = 0.0
 var kills: int = 0
 var seed_value: int = 0
 var damage_flash: float = 0.0
+var journal_notes := PackedStringArray()
 var _message: String = ""
 var _message_time: float = 0.0
 var _speaker: String = ""
 var _lines: String = ""
+var _portrait: Texture2D
 var _button := Button.new()
+var _cover := TextureRect.new()
+var _paper_grain: Texture2D
 var _serif := SystemFont.new()
 var _body := SystemFont.new()
 var _mono := SystemFont.new()
-var _art: Texture2D
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_paper_grain = _print_grain()
 	_serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
 	_serif.font_weight = 700
 	_body.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
 	_mono.font_names = PackedStringArray(["Consolas", "DejaVu Sans Mono", "monospace"])
-	_art = load("res://assets/title_landscape.png") as Texture2D
+	_cover.texture = preload("res://assets/title_landscape.png")
+	_cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cover.show_behind_parent = true
+	var negative := ShaderMaterial.new()
+	negative.shader = preload("res://assets/field_negative.gdshader")
+	_cover.material = negative
+	add_child(_cover)
 	add_child(_button)
-	_button.add_theme_font_override("font", _body)
-	_button.add_theme_font_size_override("font_size", 29)
-	_button.add_theme_color_override("font_color", INK)
-	_button.add_theme_color_override("font_hover_color", INK)
-	_button.add_theme_color_override("font_pressed_color", INK)
-	_button.add_theme_color_override("font_focus_color", INK)
-	_button.add_theme_stylebox_override("normal", _button_style(GOLD))
-	_button.add_theme_stylebox_override("hover", _button_style(Color("#f4cd93")))
-	_button.add_theme_stylebox_override("pressed", _button_style(Color("#e1a863")))
+	_button.add_theme_font_override("font", _mono)
+	_button.add_theme_font_size_override("font_size", 25)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_button.add_theme_color_override(state, PAPER)
+	_button.add_theme_stylebox_override("normal", _button_style(Color("#29312e"), RIM))
+	_button.add_theme_stylebox_override("hover", _button_style(Color("#385040"), GREEN))
+	_button.add_theme_stylebox_override("pressed", _button_style(INK, PAPER))
+	var focus_style := StyleBoxFlat.new()
+	focus_style.draw_center = false
+	focus_style.set_border_width_all(2)
+	focus_style.border_color = GREEN
+	_button.add_theme_stylebox_override("focus", focus_style)
 	_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_button.focus_mode = Control.FOCUS_NONE
+	_button.focus_mode = Control.FOCUS_ALL
 	_button.pressed.connect(func() -> void: action_requested.emit())
-	resized.connect(_layout_button)
+	resized.connect(_layout)
 	show_screen(Screen.TITLE)
 
 
-func _button_style(color: Color) -> StyleBoxFlat:
+func _button_style(fill: Color, outline: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.corner_radius_top_right = 8
-	style.corner_radius_bottom_left = 8
+	style.bg_color = fill
+	style.set_border_width_all(1)
+	style.border_width_left = 5
+	style.border_color = outline
 	return style
 
 
-func _layout_button() -> void:
+func _print_grain() -> Texture2D:
+	# A small fixed paper texture is shared by the folder and contact sheets.
+	var grain := Image.create_empty(96, 96, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 439
+	for y: int in 96:
+		for x: int in 96:
+			grain.set_pixel(x, y, Color(0.10, 0.11, 0.08, rng.randf_range(0.0, 0.081)))
+	return ImageTexture.create_from_image(grain)
+
+
+func _layout() -> void:
 	var k := minf(size.x / BASE.x, size.y / BASE.y)
 	var origin := (size - BASE * k) * 0.5
-	var top := 787.0 if screen == Screen.DIALOGUE else 686.0
-	_button.position = origin + Vector2(118, top) * k
+	_cover.position = origin
+	_cover.size = BASE * k
+	var corner := Vector2(128, 750)
+	if screen == Screen.PAUSE:
+		corner = Vector2(1185, 867)
+	elif screen == Screen.DIALOGUE:
+		corner = Vector2(1430, 827)
 	_button.scale = Vector2.ONE * k
-	_button.size = Vector2(310, 75)
+	_button.position = origin + corner * k
+	_button.size = Vector2(322, 65)
 
 
 func show_screen(next: Screen) -> void:
 	screen = next
+	_cover.visible = screen in [Screen.TITLE, Screen.VICTORY, Screen.DEFEAT]
 	_button.visible = screen != Screen.PLAY
 	match screen:
-		Screen.TITLE: _button.text = "Begin expedition   →"
-		Screen.PAUSE: _button.text = "Resume trail   →"
-		Screen.DIALOGUE: _button.text = "Back to the trail   →"
-		Screen.VICTORY, Screen.DEFEAT: _button.text = "New expedition   →"
-	_layout_button()
+		Screen.TITLE: _button.text = "Begin expedition    ›"
+		Screen.PAUSE: _button.text = "Close journal    ›"
+		Screen.DIALOGUE: _button.text = "Continue    ›"
+		Screen.VICTORY, Screen.DEFEAT: _button.text = "New expedition    ›"
+	_layout()
 	queue_redraw()
 
 
 func talk(speaker: String, words: String) -> void:
 	_speaker = speaker
 	_lines = words
+	var file := ""
+	var subject := speaker.to_lower()
+	if "mara" in subject or "guide" in subject:
+		file = "guide"
+	elif "ivo" in subject or "medic" in subject:
+		file = "medic"
+	elif "case" in subject:
+		file = "fuse"
+	elif "receiver" in subject:
+		file = "radio"
+	var path := "res://assets/dispatch_%s.png" % file
+	_portrait = load(path) as Texture2D if not file.is_empty() and ResourceLoader.exists(path) else null
 	show_screen(Screen.DIALOGUE)
 
 
 func notify(words: String) -> void:
 	_message = words
-	_message_time = 3.2
+	_message_time = 3.8
 
 
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	if key.keycode == KEY_ESCAPE and screen in [Screen.PLAY, Screen.PAUSE, Screen.DIALOGUE]:
+	var toggle_journal := key.keycode in [KEY_J, KEY_ESCAPE] and screen in [Screen.PLAY, Screen.PAUSE]
+	if toggle_journal or (key.keycode == KEY_ESCAPE and screen == Screen.DIALOGUE):
 		get_viewport().set_input_as_handled()
 		pause_requested.emit()
 	elif screen != Screen.PLAY and (key.keycode in [KEY_ENTER, KEY_KP_ENTER] or (screen == Screen.DIALOGUE and key.keycode == KEY_E)):
@@ -130,96 +188,241 @@ func _draw() -> void:
 	draw_set_transform((size - BASE * k) * 0.5, 0, Vector2.ONE * k)
 	match screen:
 		Screen.PLAY: _draw_play()
-		Screen.DIALOGUE:
-			_draw_play()
-			draw_rect(Rect2(0, 0, BASE.x, BASE.y), Color(0.04, 0.08, 0.09, 0.36))
-			draw_rect(Rect2(78, 550, 1085, 350), PANEL)
-			draw_rect(Rect2(78, 550, 6, 350), GOLD)
-			_text(_speaker, Vector2(118, 621), 45, PAPER, _serif)
-			_text(_lines, Vector2(118, 686), 30, MUTE, _body)
+		Screen.PAUSE: _draw_journal()
+		Screen.DIALOGUE: _draw_dialogue()
 		_: _draw_cover()
 
 
 func _draw_cover() -> void:
-	draw_rect(Rect2(Vector2.ZERO, BASE), INK)
-	if _art != null:
-		var source := _art.get_size()
-		var crop := BASE / maxf(BASE.x / source.x, BASE.y / source.y)
-		draw_texture_rect_region(_art, Rect2(Vector2.ZERO, BASE), Rect2((source - crop) * 0.5, crop))
-	# A dark ink wash maintains contrast over the illustrated ridgeline.
-	var wash := PackedVector2Array([Vector2.ZERO, Vector2(1250, 0), Vector2(1250, 1080), Vector2(0, 1080)])
-	draw_polygon(wash, PackedColorArray([Color(0.04, 0.08, 0.08, 0.75), Color.TRANSPARENT, Color.TRANSPARENT, Color(0.04, 0.08, 0.08, 0.75)]))
-	var heading := "Ebb"
-	var overline := "T H E   W A Y S T O N E   T R A I L"
-	var words := "Light three waystones. Face the Lava Golem.\nEvery shot and dodge spends a little of your life."
+	var black := Color("#0a0e0e")
+	draw_rect(Rect2(0, 0, BASE.x, 61), black)
+	draw_rect(Rect2(0, 922, BASE.x, 158), black)
+	_wash(Rect2(0, 61, 1310, 861), Color(0.02, 0.035, 0.032, 0.96), Color(0.02, 0.035, 0.032, 0.0))
+	draw_line(Vector2(82, 923), Vector2(1838, 923), RIM, 1)
+	var title := "Ebb"
+	var rubric := "THE WAYSTONE TRAIL"
+	var copy := "The survey crew is missing. A broken transmission is all that came back from the kiln. Follow their signal."
+	var title_size := 232
 	match screen:
-		Screen.PAUSE:
-			overline = "E B B    /    T H E   W A Y S T O N E   T R A I L"
-			heading = "Trail paused"
-			words = "Next stop: " + destination + "\n" + _run_stats()
 		Screen.VICTORY:
-			overline = "E X P E D I T I O N   C O M P L E T E"
-			heading = "Dawn returns"
-			words = "The golem has fallen. The beacons burn again.\n" + _run_stats()
+			title = "Dawn returns"
+			rubric = "EXPEDITION COMPLETE"
+			copy = "Two voices answer. The kiln crew is coming home.\n" + _stats()
+			title_size = 114
 		Screen.DEFEAT:
-			overline = "E X P E D I T I O N   E N D E D"
-			heading = "Blood runs dry"
-			words = "Your trail ended in " + REGIONS[region] + ".\n" + _run_stats()
-	_text(overline, Vector2(122, 308), 24, GOLD, _mono)
-	_text(heading, Vector2(111, 510), 203 if screen == Screen.TITLE else 99, PAPER, _serif)
-	_text(words, Vector2(120, 578), 34, PAPER, _body)
-	_text("ENTER", Vector2(449, 733), 21, MUTE, _mono)
+			title = "Signal lost"
+			rubric = "EXPEDITION ENDED"
+			copy = "Your trail ended in " + REGIONS[region] + ".\n" + _stats()
+			title_size = 131
+	draw_rect(Rect2(128, 259, 49, 5), RED)
+	_label(rubric, Vector2(128, 314), 25, GREEN, _mono)
+	_label(title, Vector2(122, 551) + Vector2(4, 5), title_size, Color("#6a3027"), _serif)
+	_label(title, Vector2(122, 551), title_size, PAPER, _serif)
+	_paragraph(copy, Vector2(131, 619), 695, 33, PAPER, _body)
+	_label("ENTER", Vector2(477, 792), 21, MUTE, _mono)
 	if screen != Screen.TITLE:
-		_text("World seed   %d" % seed_value, Vector2(120, 830), 23, MUTE, _mono)
-	draw_line(Vector2(118, 928), Vector2(1802, 928), Color(PAPER, 0.38), 1.5)
-	_text("WASD / arrows   Move       Mouse   Aim & fire       Space   Dodge", Vector2(118, 972), 23, PAPER, _mono)
-	_text("E   Interact       1–5   Select       F   Use       G   Drop       Esc   Pause", Vector2(118, 1010), 23, PAPER, _mono)
-
-
-func _run_stats() -> String:
-	var seconds := floori(elapsed)
-	return "%d:%02d on the trail    ·    %d/3 waystones    ·    %d foes defeated" % [floori(seconds / 60.0), seconds % 60, stones, kills]
+		_label("Seed  %d" % seed_value, Vector2(129, 877), 21, MUTE, _mono)
+	_label("MOVEMENT", Vector2(128, 971), 20, GREEN, _mono)
+	_label("WASD / arrows", Vector2(128, 1018), 27, PAPER, _mono)
+	_label("COMBAT", Vector2(564, 971), 20, GREEN, _mono)
+	_label("Mouse  fire     Space  dodge", Vector2(564, 1018), 27, PAPER, _mono)
+	_label("FIELD CONTROLS", Vector2(1270, 971), 20, GREEN, _mono)
+	_label("E  interact     J  journal", Vector2(1270, 1018), 27, PAPER, _mono)
 
 
 func _draw_play() -> void:
-	draw_rect(Rect2(38, 35, 348, 108), PANEL)
-	draw_rect(Rect2(38, 35, 5, 108), Color("#e67367"))
-	_text("V I T A L I T Y", Vector2(61, 71), 19, MUTE, _mono)
-	_text("%d / %d" % [ceili(hp), int(max_hp)], Vector2(247, 74), 23, PAPER, _mono)
-	draw_rect(Rect2(62, 95, 300, 18), Color("#464647"))
-	var fraction := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
-	draw_rect(Rect2(62, 95, 300 * fraction, 18), Color("#ee7969") if hp > 25 else Color("#ff514f"))
-	for i: int in range(1, 5):
-		draw_line(Vector2(62 + i * 60, 95), Vector2(62 + i * 60, 113), INK, 2)
+	# Monitor and navigation stay in separate corners to keep the mid-screen encounter clear.
+	var vital := _health_color()
+	_plate(Rect2(36, 34, 366, 135))
+	_label("CONDITION", Vector2(58, 67), 20, MUTE, _mono)
+	_label("%d / %d" % [ceili(hp), int(max_hp)], Vector2(243, 67), 23, PAPER, _mono)
+	var display := Rect2(57, 84, 184, 61)
+	draw_rect(display, Color("#17221d"))
+	for i: int in range(1, 8):
+		draw_line(display.position + Vector2(i * 23, 0), display.position + Vector2(i * 23, 61), Color("#29362d"), 1)
+	for i: int in range(1, 4):
+		draw_line(display.position + Vector2(0, i * 15), display.position + Vector2(184, i * 15), Color("#29362d"), 1)
+	_ecg(display, vital)
+	_label(_condition(), Vector2(252, 127), 26, vital, _mono)
 	if not status.is_empty():
-		_tag(status, Vector2(38, 155), GOLD)
-	draw_rect(Rect2(1384, 35, 498, 120), PANEL)
-	_text(REGIONS[region].to_upper() + "   /   %d OF 3 LIT" % stones, Vector2(1406, 69), 21, GOLD, _mono)
-	_text(destination, Vector2(1406, 106), 30, PAPER, _serif)
-	var d := DIRECTION_NAMES[posmod(roundi(bearing.angle() / (PI / 4.0)), 8)] as String
-	_text("%s   %d m" % [d, ceili(bearing.length() / 64.0)], Vector2(1407, 136), 19, MUTE, _mono)
-	var compass := Vector2(1835, 102)
-	draw_arc(compass, 23, 0.0, TAU, 30, Color(MUTE, 0.6), 2, true)
-	var dir := bearing.normalized()
-	if dir == Vector2.ZERO:
-		dir = Vector2.UP
-	draw_colored_polygon(PackedVector2Array([compass + dir * 16, compass - dir * 9 + dir.orthogonal() * 7, compass - dir * 4, compass - dir * 9 - dir.orthogonal() * 7]), GOLD)
+		_tag(status, Vector2(36, 182), GREEN)
+	_plate(Rect2(1358, 34, 526, 154))
+	_label(REGIONS[region].to_upper(), Vector2(1382, 68), 22, GREEN, _mono)
+	_label("%d/3 LIT" % stones, Vector2(1740, 68), 20, MUTE, _mono)
+	_paragraph(destination, Vector2(1382, 112), 398, 29, PAPER, _body)
+	_label(_bearing_text(), Vector2(1382, 169), 19, MUTE, _mono)
+	_compass(Vector2(1838, 122), 24)
+	_plate(Rect2(36, 985, 249, 57))
+	_keycap("J", Vector2(53, 998))
+	_label("Field journal", Vector2(101, 1022), 22, PAPER, _mono)
 	if _message_time > 0:
-		_tag(_message, Vector2(38, 901), PAPER)
+		_tag(_message, Vector2(36, 909), PAPER)
 	if not prompt.is_empty():
-		var width := _body.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 40
-		_tag(prompt, Vector2((BASE.x - width) / 2.0, 819), GOLD, 28)
+		var line := prompt.trim_prefix("E   ·   ")
+		var interactive := line != prompt
+		var w := _body.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + (90.0 if interactive else 44.0)
+		var x := roundf((BASE.x - w) * 0.5)
+		_plate(Rect2(x, 805, w, 62))
+		if interactive:
+			_keycap("E", Vector2(x + 14, 820))
+		_label(line, Vector2(x + (64.0 if interactive else 22.0), 846), 27, PAPER, _body)
 	if damage_flash > 0:
-		draw_rect(Rect2(0, 0, BASE.x, BASE.y), Color(0.67, 0.14, 0.11, damage_flash * 0.12))
+		draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.67, 0.14, 0.11, damage_flash * 0.14))
 
 
-func _tag(words: String, pos: Vector2, color: Color, font_size: int = 23) -> void:
-	var width := _body.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 40
-	draw_rect(Rect2(pos, Vector2(width, font_size + 24)), PANEL)
-	_text(words, pos + Vector2(20, font_size + 5), font_size, color, _body)
+func _ecg(area: Rect2, color: Color) -> void:
+	var line := PackedVector2Array()
+	var period := 107.0 if hp > max_hp * 0.35 else 79.0
+	for x: int in range(0, int(area.size.x) + 1, 2):
+		var p := fposmod(x - elapsed * 42.0, period) / period
+		var wave := _spike(p, 0.15, 0.055) * 2.8 - _spike(p, 0.37, 0.045) * 5.0
+		wave += _spike(p, 0.43, 0.053) * 22.0 - _spike(p, 0.50, 0.052) * 11.0 + _spike(p, 0.74, 0.092) * 6.0
+		line.append(area.position + Vector2(x, area.size.y * 0.54 - wave))
+	draw_polyline(line, Color(color, 0.2), 5, true)
+	draw_polyline(line, color, 2, true)
 
 
-func _text(words: String, pos: Vector2, font_size: int, color: Color, font: Font) -> void:
-	for line: String in words.split("\n"):
-		draw_string(font, pos, line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-		pos.y += font_size * 1.38
+func _spike(phase: float, center: float, radius: float) -> float:
+	return maxf(0, 1.0 - absf(phase - center) / radius)
+
+
+func _health_color() -> Color:
+	return GREEN if hp > max_hp * 0.55 else AMBER if hp > max_hp * 0.25 else ALERT
+
+
+func _condition() -> String:
+	return "Stable" if hp > max_hp * 0.55 else "Weak" if hp > max_hp * 0.25 else "Critical"
+
+
+func _bearing_text() -> String:
+	var direction: String = DIRECTIONS[posmod(roundi(bearing.angle() / (PI / 4.0)), 8)]
+	return "%s   %d m" % [direction, ceili(bearing.length() / 64.0)]
+
+
+func _compass(center: Vector2, radius: float) -> void:
+	draw_arc(center, radius, 0, TAU, 40, RIM, 1.8, true)
+	for i: int in 4:
+		var tick := Vector2.RIGHT.rotated(i * PI / 2.0)
+		draw_line(center + tick * (radius - 3), center + tick * (radius + 2), MUTE, 1.8)
+	var dir := bearing.normalized() if not bearing.is_zero_approx() else Vector2.UP
+	draw_colored_polygon(PackedVector2Array([center + dir * (radius - 5), center - dir * 9 + dir.orthogonal() * 7, center - dir * 5, center - dir * 9 - dir.orthogonal() * 7]), GREEN)
+
+
+func _draw_journal() -> void:
+	draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.023, 0.035, 0.034, 0.79))
+	var page := Rect2(112, 80, 1696, 916)
+	draw_rect(Rect2(127, 97, page.size.x, page.size.y), Color(0, 0, 0, 0.55))
+	draw_rect(page, STOCK)
+	draw_texture_rect(_paper_grain, page, true)
+	draw_rect(Rect2(112, 80, 18, 916), Color("#6b6c5b"))
+	draw_rect(Rect2(140, 80, 7, 916), Color("#a6a391"))
+	draw_rect(Rect2(1115, 80, 693, 916), Color("#222b26"))
+	draw_rect(Rect2(1105, 80, 10, 916), Color("#868674"))
+	draw_colored_polygon(PackedVector2Array([Vector2(986, 80), Vector2(1027, 80), Vector2(1027, 169), Vector2(1007, 157), Vector2(986, 169)]), RED)
+	for hole_y: float in [196.0, 539.0, 881.0]:
+		draw_circle(Vector2(155, hole_y + 1), 6.5, Color("#efead5"), true, -1.0, true)
+		draw_circle(Vector2(155, hole_y), 5.0, Color("#596052"), true, -1.0, true)
+	_label("EXPEDITION RECORD", Vector2(194, 167), 23, OLIVE, _mono)
+	_label("Field journal", Vector2(188, 274), 82, INK, _serif)
+	draw_line(Vector2(194, 309), Vector2(1039, 309), OLIVE, 2)
+	_label(mission, Vector2(194, 357), 29, OLIVE, _body)
+	_label("CURRENT LEAD", Vector2(194, 405), 21, OLIVE, _mono)
+	_paragraph(destination, Vector2(193, 453), 836, 35, INK, _serif)
+	var y := 513.0
+	_label("FIELD NOTES", Vector2(194, y), 22, OLIVE, _mono)
+	y += 52.0
+	for note: String in journal_notes.slice(maxi(0, journal_notes.size() - 6)):
+		draw_circle(Vector2(201, y - 9), 3, OLIVE)
+		var lines := _paragraph(note, Vector2(222, y), 820, 24, INK, _body)
+		y += 33.0 * lines + 13.0
+	if journal_notes.is_empty():
+		_paragraph("Speak with the guide at camp.", Vector2(194, y), 814, 25, OLIVE, _body)
+	_label("WAYSTONE ROUTE", Vector2(1185, 167), 23, GREEN, _mono)
+	_label(REGIONS[region], Vector2(1182, 245), 53, PAPER, _serif)
+	var graph := Rect2(1178, 285, 565, 137)
+	draw_rect(graph, Color("#19231f"))
+	for x: int in range(1195, 1742, 28):
+		draw_line(Vector2(x, 285), Vector2(x, 422), Color("#2d382e"), 1)
+	for y_grid: int in range(301, 422, 24):
+		draw_line(Vector2(1178, y_grid), Vector2(1743, y_grid), Color("#2d382e"), 1)
+	for i: int in range(1, MAP_POINTS.size()):
+		draw_line(MAP_POINTS[i-1], MAP_POINTS[i], RIM, 2.5, true)
+	for i: int in MAP_POINTS.size():
+		var node: Vector2 = MAP_POINTS[i]
+		var lit := i > 0 and i <= stones
+		draw_circle(node, 7, GREEN if lit else RIM)
+		if i == region:
+			draw_arc(node, 15, 0, TAU, 24, PAPER, 2.5, true)
+		_label(MAP_NAMES[i], node + Vector2(-14, 31), 19, PAPER, _mono)
+	_label("%d / 3 WAYSTONES LIT" % stones, Vector2(1185, 466), 22, GREEN, _mono)
+	_label("FIELD CONTROLS", Vector2(1185, 554), 22, MUTE, _mono)
+	_label("WASD / arrows   Move", Vector2(1185, 607), 25, PAPER, _mono)
+	_label("Mouse   Fire      Space   Dodge", Vector2(1185, 652), 25, PAPER, _mono)
+	_label("E   Inspect       1–5   Select", Vector2(1185, 697), 25, PAPER, _mono)
+	_label("F   Use       G   Drop     Q   Toss", Vector2(1185, 742), 25, PAPER, _mono)
+	_label("Seed   %d" % seed_value, Vector2(1185, 808), 20, MUTE, _mono)
+	_label("J / ESC", Vector2(1530, 908), 22, MUTE, _mono)
+
+
+func _draw_dialogue() -> void:
+	draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.035, 0.05, 0.041, 0.34))
+	draw_rect(Rect2(104, 626, 1712, 324), Color(0, 0, 0, 0.48))
+	draw_rect(Rect2(96, 616, 1712, 324), STOCK)
+	draw_texture_rect(_paper_grain, Rect2(96, 616, 1712, 324), true)
+	draw_rect(Rect2(96, 616, 28, 324), Color("#6a705e"))
+	draw_rect(Rect2(124, 616, 6, 324), Color("#a4a48d"))
+	draw_line(Vector2(175, 686), Vector2(1742, 686), OLIVE, 1.5)
+	var left := 175.0
+	if _portrait != null:
+		var image_rect := Rect2(159, 642, 264, 264)
+		draw_rect(image_rect.grow(5), INK)
+		var original := _portrait.get_size()
+		var edge := minf(original.x, original.y)
+		var crop := Rect2((original - Vector2.ONE * edge) / 2.0, Vector2.ONE * edge)
+		draw_texture_rect_region(_portrait, image_rect, crop)
+		left = 465.0
+	_label(_speaker.to_upper(), Vector2(left, 662), 28, INK, _mono)
+	var width := 1380.0 - left
+	var font_size := 33
+	while font_size > 23 and _body.get_multiline_string_size(_lines, HORIZONTAL_ALIGNMENT_LEFT, width, font_size).y > 203:
+		font_size -= 1
+	_paragraph(_lines, Vector2(left, 741), width, font_size, INK, _body)
+	_label("E / ENTER", Vector2(1470, 794), 21, OLIVE, _mono)
+
+
+func _stats() -> String:
+	var seconds := floori(elapsed)
+	return "%d:%02d elapsed   ·   %d/3 lit   ·   %d foes defeated" % [floori(seconds / 60.0), seconds % 60, stones, kills]
+
+
+func _plate(rect: Rect2) -> void:
+	draw_rect(Rect2(rect.position + Vector2(3, 4), rect.size), Color(0, 0, 0, 0.28))
+	draw_rect(rect, PANEL)
+	draw_rect(rect, RIM, false, 1.4)
+
+
+func _keycap(key: String, at: Vector2) -> void:
+	draw_rect(Rect2(at, Vector2(31, 31)), GREEN)
+	_label(key, at + Vector2(9, 23), 22, INK, _mono)
+
+
+func _tag(words: String, at: Vector2, tint: Color) -> void:
+	var width := _body.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 38.0
+	_plate(Rect2(at, Vector2(width, 46)))
+	_label(words, at + Vector2(19, 31), 23, tint, _body)
+
+
+func _wash(rect: Rect2, left: Color, right: Color) -> void:
+	draw_polygon(PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]), PackedColorArray([left, right, right, left]))
+
+
+func _label(words: String, pos: Vector2, font_size: int, color: Color, font: Font) -> void:
+	draw_string(font, pos, words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+## Uses the same line breaking rules for display and measured journal row height.
+func _paragraph(words: String, pos: Vector2, width: float, font_size: int, color: Color, font: Font) -> int:
+	var breaks := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	draw_multiline_string(font, pos, words, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1, color, breaks)
+	var measured := font.get_multiline_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1, breaks)
+	return maxi(1, roundi(measured.y / font.get_height(font_size)))

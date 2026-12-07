@@ -7,7 +7,7 @@ signal snatch_requested
 const Art := preload("res://scripts/combat/enemy_art.gd")
 enum State { PURSUE, WINDUP, LUNGE, RECOVER, RETREAT }
 enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH }
-const ERUPTION_RADIUS := 88.0 # Leaves enough time to walk clear during the one-second windup.
+const ERUPTION_RADIUS := 88.0 # A walking player can clear this circle mid-windup.
 
 var kind: StringName
 var home: Vector2
@@ -40,60 +40,60 @@ func configure(enemy_kind: StringName) -> bool:
 		&"wolf", &"arctic_wolf", &"rocky_wolf":
 			attack = Attack.BITE
 			max_health = 36.0 if kind == &"wolf" else 54.0
-			walk_speed = 220.0
+			walk_speed = 146.0
 			reach = 115.0
-			windup = 0.35
-			recovery = 0.90
-			rush_speed = 540.0
+			windup = 0.68
+			recovery = 1.45
+			rush_speed = 365.0
 			rush_damage = 8.0 if kind == &"wolf" else 10.0
 		&"spider", &"arctic_spider", &"rocky_spider":
 			attack = Attack.WEB
 			max_health = 36.0 if kind == &"spider" else 54.0
-			walk_speed = 105.0
+			walk_speed = 62.0
 			reach = 490.0
-			windup = 0.65
-			recovery = 1.65
+			windup = 0.93
+			recovery = 2.45
 		&"marsh_flower":
 			attack = Attack.THORN
 			max_health = 54.0
 			walk_speed = 0.0
 			reach = 455.0
-			windup = 0.7
-			recovery = 1.45
+			windup = 1.0
+			recovery = 2.30
 		&"ice_spirit":
 			attack = Attack.CHILL
 			max_health = 36.0
-			walk_speed = 205.0
+			walk_speed = 134.0
 			reach = 170.0
-			windup = 0.5
-			recovery = 1.10
-			rush_speed = 620.0
+			windup = 0.83
+			recovery = 1.75
+			rush_speed = 410.0
 			rush_damage = 5.0
 			hit_radius = 26.0
 		&"rock_beetle":
 			attack = Attack.CHARGE
 			max_health = 72.0
-			walk_speed = 175.0
+			walk_speed = 103.0
 			reach = 230.0
-			windup = 0.72
-			recovery = 1.25
-			rush_speed = 710.0
+			windup = 1.05
+			recovery = 1.90
+			rush_speed = 465.0
 			rush_damage = 10.0
 		&"dwarf_thief":
 			attack = Attack.SNATCH
 			max_health = 54.0
-			walk_speed = 230.0
+			walk_speed = 153.0
 			reach = 100.0
-			windup = 0.4
-			recovery = 1.0
-			rush_speed = 480.0
+			windup = 0.62
+			recovery = 1.35
+			rush_speed = 340.0
 		&"lava_golem":
 			attack = Attack.MAGMA
 			max_health = 216.0
-			walk_speed = 110.0
+			walk_speed = 86.0
 			reach = 610.0
-			windup = 0.9
-			recovery = 1.35
+			windup = 1.05
+			recovery = 1.85
 			hit_radius = 55.0
 		_:
 			return false
@@ -192,7 +192,7 @@ func _begin_windup(target: Vector2) -> void:
 		# Alternate the targeted ground strike with a fan of slow magma shots.
 		attack = Attack.MAGMA if boss_attack_count % 2 == 0 else Attack.ERUPTION
 		boss_attack_count += 1
-		windup = 1.05 if attack == Attack.ERUPTION else 0.76
+		windup = 1.40 if attack == Attack.ERUPTION else 1.05
 	state = State.WINDUP
 	state_time = windup
 	aimed_at = target

@@ -15,15 +15,36 @@ static func point(stage: int, seed_value: int) -> Vector2:
 	return Vector2(x, center_y(x, seed_value))
 
 
-## The gently winding centerline also guarantees an overland route past lakes.
+## Two scales of bends join successive waystones. Subtracting the phase value
+## at zero keeps the team's original camp coordinate stable across seeds.
 static func center_y(x: float, seed_value: int) -> float:
-	var phase: float = float(seed_value & 65535) * (TAU / 65536.0)
+	var phase: float = float(hash(seed_value) % 65536) * (TAU / 65536.0)
+	var bend: float = phase * 1.77
 	var distance: float = x - SPAWN.x
-	return SPAWN.y + 240.0 * (sin(distance / 1180.0 + phase) - sin(phase)) + 74.0 * sin(distance / 480.0)
+	return SPAWN.y + 365.0 * (sin(distance / 940.0 + phase) - sin(phase)) + 120.0 * (sin(distance / 415.0 + bend) - sin(bend))
+
+
+## Road widens at stations and contracts between them. The minimum radius
+## keeps the centerline walkable even after sampling the 64px tile grid.
+static func trail_width(x: float, region: int, seed_value: int) -> float:
+	var phase: float = float(hash(seed_value ^ 2711) % 65536) * (TAU / 65536.0)
+	var along: float = x - SPAWN.x
+	var station: float = absf(wrapf(along + STAGE_SPACING * 0.5, 0.0, STAGE_SPACING) - STAGE_SPACING * 0.5)
+	var clearing: float = 1.0 - smoothstep(80.0, 390.0, station)
+	return 82.0 + 14.0 * sin(along / 220.0 + phase) + clearing * (40.0 if region == 1 else 112.0)
+
+
+## A weathered side track departs and returns within the grass and quarry sectors.
+static func side_track_offset(x: float, stage: int) -> float:
+	if stage != 0 and stage != 3:
+		return 0.0
+	var local_x: float = x - (SPAWN.x + stage * STAGE_SPACING)
+	var t: float = clampf((local_x - 365.0) / 1090.0, 0.0, 1.0)
+	return sin(t * PI) ** 2 * (-282.0 if stage == 0 else 274.0)
 
 
 ## Grasslands, Swamp, Ice, Rocky and Lava, in increasing order east from camp.
 static func region_at(at: Vector2, seed_value: int) -> int:
-	var phase: float = float((seed_value >> 16) & 65535) * (TAU / 65536.0)
+	var phase: float = float(hash(seed_value ^ 9403) % 65536) * (TAU / 65536.0)
 	var edge: float = 270.0 * sin(at.y / 530.0 + phase) + 115.0 * sin(at.y / 235.0 - phase)
 	return clampi(floori((at.x - SPAWN.x + edge) / STAGE_SPACING + 0.5), 0, 4)

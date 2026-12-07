@@ -3,16 +3,16 @@
 [ext_resource type="Script" uid="uid://bt431gvv6inn3" path="res://scripts/inventory_screen.gd" id="1_inventory"]
 
 [node name="InventoryScreen" type="Control" unique_id=605690316]
-anchors_preset = 7
-anchor_left = 0.5
+anchors_preset = 3
+anchor_left = 1.0
 anchor_top = 1.0
-anchor_right = 0.5
+anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -300.0
-offset_top = -126.0
-offset_right = 300.0
-offset_bottom = -18.0
-grow_horizontal = 2
+offset_left = -713.0
+offset_top = -156.0
+offset_right = -36.0
+offset_bottom = -38.0
+grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 texture_filter = 1

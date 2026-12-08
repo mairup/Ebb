@@ -1,5 +1,7 @@
 # Ebb · Backcountry
 
+[Prenesi igro za Windows (ZIP)](https://github.com/mairup/Ebb/raw/refs/heads/playable-expedition/playtest/Ebb-Backcountry-Windows.zip). Razširi arhiv, zaženi `Ebb-Backcountry.exe` in pritisni **Enter**.
+
 Ebb je 2D preživetvena igra v Godotu 4.7. Mara ti je ustavila najhujšo krvavitev, roka pa je ostala nekje pri podrti peči. V kampu odpri zemljevid z **M**. Na začetku imaš štiri sledi. Za katero boš porabil kri in čas, odločaš sam.
 
 ## Kako igrati

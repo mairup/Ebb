@@ -1,61 +1,28 @@
-# Ebb
-Ebb je 2D preživetvena igra v Godotu. Zbudiš se ob taborni svetilki, kjer ti je Mara povezala rano. Žival ti je odnesla roko. Cilj pohoda je, da jo najdeš in do takrat ostaneš živ.
+# Ebb · Terenska odprava
+
+Ebb je 2D preživetvena igra v Godotu 4.7. Mara ti je ustavila najhujšo krvavitev, roka pa je ostala nekje pri podrti peči. V kampu odpri zemljevid z **M**. Na začetku imaš štiri sledi. Za katero boš porabil kri in čas, odločaš sam.
 
 ## Kako igrati
 
-Svet nastaja po kosih, ko raziskuješ. Oranžne oznake kažejo staro geodetsko pot proti vzhodu. Lahko ji slediš, prečkaš reko po plitvini ali zaviješ v divjino po zaloge. Svetlejša voda s prodniki označuje prehod, temna globoka voda zapira pot. Ob bregu lahko poiščeš drug prehod. Na kopnem lahko tečeš.
+Svet nastaja po kosih. Iz kampa lahko greš v močvirje, led, skalovje ali lavo. Soseske povezujejo tudi stranske poti. Na zemljevidu lahko pripneš naslednjo postajo. Radijski odmev in Ivovo pričevanje zožita iskanje prave peči. Rokav lahko poiščeš tudi brez pogovora ali boja.
 
-Na razcepih zgornja tabla z znakom strehe kaže daljšo pot do zalog. Spodnja tabla s trikotnikom kaže bližnjico. Pri prehodu skozi trstičje te voda med hojo zanaša, ob označeni vrvi pa je tok šibkejši. Pri koči te čakajo obroki, na bližnjici pa lahko naletiš na tatu. Skozi kamnolom vodijo tirnice do zaloge zmajevih sadežev, ki jo straži skalni hrošč. Obe poti se združita na drugi strani. Pri novem semenu se spremenijo lega razcepov, stran zavetišča in pristop k peči.
+Kri je skupna zaloga za preživetje, strele in izmike. Poškodbe ti zmanjšajo še razpoložljivo vzdržljivost za tek. Z raziskovanjem ali bojem nabiraš izkušnje. Ob napredovanju izbereš večji rezervoar zdravja, močnejši strel, hitrejše streljanje ali hitrejše gibanje. V torbo gre pet predmetov.
 
-Mara, zdravnik Ivo, terensko poročilo in radijski sprejemnik ti lahko povedo, kje je kdo nazadnje videl žival. **J** odpre dnevnik z opažanji. Obpotne kamne lahko prižgeš v poljubnem vrstnem redu, da jih boš lažje prepoznal ob vrnitvi. V zapuščenih zavetiščih lahko preiščeš omarico. Kar ne gre v torbo, ostane tam za pozneje.
+Poišči omarice v zavetiščih, preglej mizo v škratovski vasi ali se z vrvjo spusti v brlog. Straža pripada kraju in si zapomni poškodbe ter ukradene predmete. Ob vrnitvi z novo odpravo obdržiš opremo, stopnjo in katalog opažanj. Nove naloge so iskanje zdravil, popravilo radijskih postaj in reševanje pogrešanega izvidnika.
 
-Pri porušeni peči poišči razcefrano jeklenico in rokav na vitlu. Do tja lahko greš po zavetni poti ali počakaš, da skala pade, in prečkaš tire. Stopi do vitla in pritisni **E**, da dobiš roko nazaj. Pohod lahko končaš brez strela.
-
-Začneš s 100 HP in kosom mesa. Vsako sekundo izgubiš 0,27 HP. Krvavi strel stane 1 HP, izmik pa 3 HP. Volku lahko uideš. Če želiš streljati, se ustavi in pomeri. Škratu lahko z zmago v boju vzameš nazaj ukraden predmet.
-
-V torbi je pet mest. Med raziskovanjem lahko najdeš osem vrst zalog.
-
-| Predmet | Učinek |
-|---|---|
-| Fresh Meat | Takoj povrne 25 HP. |
-| Salted Jerky | Za 12 sekund ustavi naravno izgubo HP. |
-| Wild Berries | Z enako verjetnostjo povrnejo 50 HP ali vzamejo 10 HP. |
-| Soda Can | Za šest sekund lahko streljaš brez porabe HP. |
-| Red Button | Odstrani bližnje sovražne izstrelke. |
-| Carrot | Za 12 sekund razkadi močvirsko meglo. |
-| Frozen Berry | Za 12 sekund povrne običajno hitrost izmika na snegu. |
-| Dragon Fruit | V lavi prestreže en padajoč kamen. Zaščita preneha, ko zapustiš lavo. |
-
-| Ukaz | Dejanje |
-|---|---|
-| WASD ali puščice | Premikanje |
-| Shift med hojo | Tek na kopnem |
-| Levi klik | Ko se ustaviš, streljaš proti kazalcu. Drži gumb za zaporedne strele. |
-| Preslednica | Izmik |
-| E | Pogovor, preiskovanje ali uporaba bližnjega predmeta |
-| 1–5 in F | Izbira mesta v torbi in uporaba predmeta |
-| G ali Q | Odloži predmet ali ga vrzi proti kazalcu |
-| J ali Esc | Odpri dnevnik in ustavi igro, ali se vrni na pot |
+**WASD** premikanje, **Shift** tek, **preslednica** izmik, **levi klik** strel na mestu, **E** interakcija, **1–5** izbira žepa, **F** uporaba, **G / Q** odloži / vrzi, **M** zemljevid, **J** dnevnik, **U** nadgradnje.
 
 ### Zagon
 
-Za to različico odpri `../Playtest/Ebb-Expedition.exe`. Za razvoj odpri
-`project.godot` v Godotu 4.7 in pritisni **F6** v sceni `game.tscn`,
-ali **F5** za zagon projekta. Igra uporablja izris GL Compatibility.
-Seme je prikazano med premorom in ob koncu pohoda. Za ponovitev znanega
-sveta zaženi `Ebb-Expedition.exe -- --seed=2026`.
+Za Windows odpri `Ebb-Field-Survey.exe` v paketu za preizkus. Za razvoj odpri `project.godot` z Godotom 4.7 in pritisni **F5**. Za isto pokrajino zaženi `Ebb-Field-Survey.exe -- --seed=2026`. Igra sama shranjuje trenutno odpravo.
 
-Avtomatizirani preizkus prehodi vse regije in najde roko brez obveznih pogovorov. Preveri tudi neobvezna odkritja, premor, poraz in ponovni zagon.
+Podrobnosti o predmetih, jamah, nalogah in ekipnem preizkusu so v [terenskem priročniku](FIELD-GUIDE.md).
 
 ```sh
 godot --headless --path . --import
-godot --headless --path . --script res://tests/room_geography.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026
-godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026 --survey
+godot --headless --path . --script res://tests/survey_atlas.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026 --ephemeral --survey --campaign
 ```
-
-Ta različica sledi dogovoru o manjšem obsegu. Izkušnje, kartice za
-napredovanje in preostali predmeti iz ekipnega predloga so ideje za naprej.
 
 ## Licenca
 

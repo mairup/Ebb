@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/terrain_ink.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/terrain_grain.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/painted_ground.jpg" id="3"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/grain = ExtResource("2")
+shader_parameter/painted_ground = ExtResource("3")
+shader_parameter/atlas_cell = Vector2(1, 1)
+shader_parameter/mean_ink = Vector3(0.343, 0.324, 0.317)
+shader_parameter/paint_strength = 0.35

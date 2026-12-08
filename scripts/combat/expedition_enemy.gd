@@ -9,7 +9,7 @@ const TerrainMotion := preload("res://scripts/player_terrain.gd")
 # Enemy nodes are centered on their torsos. Match the shadow used by their artwork.
 const FOOT_OFFSET := Vector2(0, 22)
 enum State { PURSUE, WINDUP, LUNGE, RECOVER, RETREAT }
-enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER }
+enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER, PIKE }
 const ERUPTION_RADIUS := 88.0 # A walking player can clear this circle mid-windup.
 
 var kind: StringName
@@ -18,6 +18,8 @@ var home: Vector2
 var guard_radius: float = INF
 var health: float
 var max_health: float
+var threat: int = 0
+var damage_factor: float = 1.0
 var hit_radius: float = 32.0
 var engaged: bool = false
 var art: Art
@@ -37,10 +39,13 @@ var animation_clock: float = 0.0
 var stolen_item: Item
 var retreat_goal: Vector2
 var _ground: TerrainMotion
+var frozen_left := 0.0
+var ice_batch := -1
+var ice_hits := 0
 
 
 ## Uses playtest values in multiples of the base 18-damage blood shot.
-func configure(enemy_kind: StringName) -> bool:
+func configure(enemy_kind: StringName, encounter_threat: int = 0) -> bool:
 	kind = enemy_kind
 	match kind:
 		&"wolf", &"arctic_wolf", &"rocky_wolf":
@@ -93,6 +98,15 @@ func configure(enemy_kind: StringName) -> bool:
 			windup = 0.62
 			recovery = 1.35
 			rush_speed = 340.0
+		&"dwarf_pikeman":
+			# A braced line thrust leaves the flanks open when the village patrol commits.
+			attack = Attack.PIKE
+			max_health = 54.0
+			walk_speed = 110.0
+			reach = 160.0
+			windup = 0.94
+			recovery = 1.55
+			rush_damage = 11.0
 		&"lava_spirit":
 			attack = Attack.CINDER
 			max_health = 36.0
@@ -110,12 +124,39 @@ func configure(enemy_kind: StringName) -> bool:
 			hit_radius = 55.0
 		_:
 			return false
+	# Capped district pressure changes durability and impact, leaving all tells intact.
+	threat = clampi(encounter_threat, 0, 5)
+	max_health *= 1.0 + 0.16 * threat
+	damage_factor = 1.0 + 0.09 * threat
+	rush_damage *= damage_factor
 	health = max_health
 	z_index = 5
 	art = Art.new()
 	art.kind = kind
 	add_child(art)
 	return true
+
+
+## Physical placement is owned by the district. Carry damage and any stolen supplies between visits.
+func snapshot_state() -> Dictionary:
+	return {"hp": health, "stolen": stolen_item.record_key() if stolen_item != null else "",
+		"frozen": frozen_left, "ice_batch": ice_batch, "ice_hits": ice_hits,
+		"retreat_offset": retreat_goal - global_position if stolen_item != null else Vector2.ZERO}
+
+
+func restore_state(data: Dictionary) -> void:
+	health = clampf(float(data.get("hp", max_health)), 0.0, max_health)
+	frozen_left = maxf(0.0, float(data.get("frozen", 0.0)))
+	ice_batch = int(data.get("ice_batch", -1))
+	ice_hits = clampi(int(data.get("ice_hits", 0)), 0, 2)
+	art.modulate = Color("#81cee2") if frozen_left > 0 else Color.WHITE
+	if kind == &"dwarf_thief":
+		stolen_item = Item.from_key(str(data.get("stolen", "")))
+	if stolen_item != null:
+		var offset: Vector2 = data.get("retreat_offset", Vector2.ZERO)
+		retreat_goal = global_position + offset
+		state = State.RETREAT
+	queue_redraw()
 
 
 func bind_ground(sample_surface: Callable) -> void:
@@ -131,6 +172,34 @@ func _move_by(motion: Vector2) -> void:
 		global_position += motion
 	else:
 		global_position += _ground.permitted_motion(global_position + FOOT_OFFSET, motion)
+
+
+func frost_hit(batch: int) -> void:
+	if ice_batch != batch:
+		ice_batch = batch
+		ice_hits = 0
+	ice_hits += 1
+	if ice_hits == 3:
+		ice_hits = 0
+		frozen_left = 2.0
+		art.modulate = Color("#81cee2")
+
+
+func thaw(delta: float) -> float:
+	var frozen_time := minf(delta, frozen_left)
+	frozen_left -= frozen_time
+	if frozen_time > 0.0 and frozen_left <= 0.0:
+		art.modulate = Color.WHITE
+	return delta - frozen_time
+
+
+func repel(center: Vector2, distance: float) -> void:
+	var outward := center.direction_to(global_position)
+	if outward.is_zero_approx():
+		outward = -direction
+	_move_by(outward * maxf(0.0, distance - center.distance_to(global_position)))
+	if state in [State.WINDUP, State.LUNGE]:
+		_recover()
 
 
 func advance(delta: float, target: Vector2) -> void:
@@ -247,13 +316,18 @@ func _release(target: Vector2) -> void:
 			projectile_requested.emit(shot_kind, global_position + direction * hit_radius, direction)
 		Attack.CINDER:
 			projectile_requested.emit(&"magma", global_position + direction * hit_radius, direction)
+		Attack.PIKE:
+			var tip := global_position + direction * (reach + 20.0)
+			var nearest := Geometry2D.get_closest_point_to_segment(target, global_position, tip)
+			if nearest.distance_squared_to(target) <= 30.0 * 30.0:
+				strike.emit(rush_damage, direction * 105.0, 0.0)
 		Attack.MAGMA:
 			for spread: float in [-0.23, 0.0, 0.23]:
 				var heading: Vector2 = direction.rotated(spread)
 				projectile_requested.emit(&"magma", global_position + heading * hit_radius, heading)
 		Attack.ERUPTION:
 			if aimed_at.distance_squared_to(target) <= ERUPTION_RADIUS * ERUPTION_RADIUS:
-				strike.emit(15.0, direction * 200.0, 0.0)
+				strike.emit(15.0 * damage_factor, direction * 200.0, 0.0)
 	_recover()
 
 
@@ -284,16 +358,18 @@ func _draw() -> void:
 		for i: int in 8:
 			var p: Vector2 = mark + Vector2.RIGHT.rotated(TAU * i / 8) * 55.0
 			draw_colored_polygon(PackedVector2Array([p + Vector2(-14, 3), p + Vector2(6, -42), p + Vector2(15, 3)]), fade)
-	if health < max_health or (kind == &"lava_golem" and engaged):
+	if health < max_health or (engaged and (kind == &"lava_golem" or threat > 0)):
 		var width: float = 104.0 if kind == &"lava_golem" else 46.0
 		var bar_pos := Vector2(-width * 0.5, -hit_radius - 27.0)
 		draw_rect(Rect2(bar_pos - Vector2(2, 2), Vector2(width + 4, 9)), Color("#1e2730"))
 		draw_rect(Rect2(bar_pos, Vector2(width * health / max_health, 5)), Color("#ff8b6f"))
+		for i: int in threat:
+			draw_rect(Rect2(bar_pos + Vector2(6 * i, -5), Vector2(4, 2)), Color("#e0aa63"))
 	if stolen_item != null:
 		var marker := Vector2(0, -hit_radius - 48.0)
 		draw_circle(marker, 17.0, Color("#24332f"))
 		draw_arc(marker, 17.0, 0.0, TAU, 28, Color("#f4cd76"), 2.5, true)
-		var icon: Texture2D = ItemIcons.get_icon(stolen_item.item_ID)
+		var icon: Texture2D = get_node("/root/ItemIcons").get_icon(stolen_item.item_ID)
 		if icon != null:
 			var fitted: Vector2 = icon.get_size() * (27.0 / maxf(icon.get_width(), icon.get_height()))
 			draw_texture_rect(icon, Rect2(marker - fitted * 0.5, fitted), false)

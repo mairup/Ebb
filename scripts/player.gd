@@ -5,6 +5,9 @@ signal shot_fired(origin: Vector2, direction: Vector2)
 signal pulse_requested(center: Vector2)
 signal died
 signal notice(message: String)
+signal progression_changed
+signal upgrade_available
+signal chalk_changed
 signal footstep
 signal region_changed(next_region: int)
 signal fly_mode_changed(enabled: bool)
@@ -25,11 +28,15 @@ const DRAIN_PER_SECOND: float = 0.27
 const SHOT_COST: float = 1.0
 const DODGE_COST: float = 3.0
 const SHOT_INTERVAL: float = 0.52
+# Full health buys roughly seven seconds of uninterrupted sprint. Wounds shorten it.
+const SPRINT_DRAIN := 14.0
+const STAMINA_RECOVERY := 11.0
 # A committed sidestep clears the golem's strike even on the edge of its warning.
 const DODGE_TIME: float = 0.34
 const DODGE_SPEED: float = 490.0
 const DODGE_COOLDOWN: float = 1.15
 const SHOT_OFFSET := Vector2(0, -38)
+const TIMED_COMBAT := {&"soda_can": &"soda_left", &"vampire_teeth": &"teeth_left", &"garlic": &"garlic_left", &"ice_cube": &"ice_left", &"cracked_mirror": &"mirror_left"}
 const FLY_SPEED: float = 2000.0
 const HYPER_FLY_SPEED: float = 10000.0
 const FLY_TINT := Color(0.75, 0.92, 1.0, 0.75)
@@ -41,6 +48,29 @@ const HYPER_FLY_TINT := Color(1.0, 0.72, 0.95, 0.75)
 
 var max_hp: float = 100.0
 var hp: float = 100.0
+var level: int = 1
+var xp: int = 0
+var xp_needed: int:
+	get: return mini(96, 24 + 8 * (level - 1))
+var upgrade_points: int = 0
+var upgrade_ranks := PackedInt32Array([0, 0, 0, 0])
+var stamina_max: float:
+	get: return stamina_capacity(hp)
+var stamina: float = 100.0
+var exhausted: bool = false
+var chalk_mark := Vector2.INF
+var honey_left: float = 0.0
+var teeth_left: float = 0.0
+var garlic_left := 0.0
+var ice_left := 0.0
+var mirror_left := 0.0
+var ice_batch := 0
+var ring := BloodRing.new()
+var _had_ring := false
+var _activation_order: Array[StringName] = []
+var _recovery_delay: float = 0.0
+var _gold_xp_remainder: int = 0
+var _chalk_decal: Line2D
 var region: int = 0:
 	set(value):
 		if region != value:
@@ -104,11 +134,121 @@ func _ready() -> void:
 	_apply_fly_mode()
 	inventory.add_item(Item.supply(&"fresh_meat"))
 	inventory.collected.connect(_on_collected)
+	inventory.changed.connect(_ring_equipped)
+
+
+func _ring_equipped() -> void:
+	var carried := inventory.is_carrying(&"blood_ring")
+	if _had_ring and not carried:
+		ring = BloodRing.new()
+	_had_ring = carried
 
 
 ## Replays food outcomes independently of terrain and encounter RNG.
 func seed_consumables(seed_value: int) -> void:
 	_food_rng.seed = seed_value ^ 0xEBB
+
+
+## Enemy awards alone qualify for Gold Star. Fifths of a point carry between kills.
+func grant_xp(amount: int, enemy_reward: bool = false) -> void:
+	if amount <= 0 or hp <= 0.0:
+		return
+	var earned := amount
+	if enemy_reward and inventory.is_carrying(&"gold_star"):
+		_gold_xp_remainder += amount
+		earned += floori(_gold_xp_remainder / 5.0)
+		_gold_xp_remainder %= 5
+	xp += earned
+	var previous_level := level
+	while xp >= xp_needed:
+		xp -= xp_needed
+		level += 1
+		upgrade_points += 1
+	progression_changed.emit()
+	if level != previous_level:
+		upgrade_available.emit()
+
+
+## Index order matches the four field-training cards in the journal.
+func apply_upgrade(index: int) -> bool:
+	if index < 0 or index >= upgrade_ranks.size() or upgrade_points <= 0:
+		return false
+	upgrade_points -= 1
+	upgrade_ranks[index] += 1
+	max_hp = 100.0 + 5.0 * upgrade_ranks[0]
+	progression_changed.emit()
+	return true
+
+
+static func stamina_capacity(blood: float) -> float:
+	return 25.0 + 0.75 * blood
+
+
+func shot_damage(base: float) -> float:
+	return base * (1.0 + 0.05 * upgrade_ranks[1])
+
+
+## A JSON-safe run checkpoint. World position, district and chalk location belong to the map.
+func snapshot_progression() -> Dictionary:
+	return {"level": level, "xp": xp, "ranks": Array(upgrade_ranks), "points": upgrade_points,
+		"hp": hp, "stamina": stamina, "exhausted": exhausted, "recovery": _recovery_delay,
+		"gold_remainder": _gold_xp_remainder, "food_rng": str(_food_rng.state),
+		"jerky": jerky_left, "soda": soda_left, "honey": honey_left, "teeth": teeth_left, "sight": clear_sight_left,
+		"berry": frozen_berry_left, "ward": rock_ward, "inventory": inventory.snapshot(),
+		"garlic": garlic_left, "ice": ice_left, "mirror": mirror_left, "ice_batch": ice_batch,
+		"ring_streak": ring.checkpoint_streak(), "combat_order": Array(_activation_order)}
+
+
+func restore_progression(data: Dictionary) -> void:
+	level = maxi(1, int(data.get("level", 1)))
+	xp = clampi(int(data.get("xp", 0)), 0, xp_needed - 1)
+	var ranks: Array = data.get("ranks", [])
+	for i: int in upgrade_ranks.size():
+		upgrade_ranks[i] = maxi(0, int(ranks[i])) if i < ranks.size() else 0
+	upgrade_points = maxi(0, int(data.get("points", 0)))
+	max_hp = 100.0 + 5.0 * upgrade_ranks[0]
+	hp = clampf(float(data.get("hp", max_hp)), 0.0, max_hp)
+	stamina = clampf(float(data.get("stamina", stamina_max)), 0.0, stamina_max)
+	exhausted = data.get("exhausted", false)
+	_recovery_delay = clampf(float(data.get("recovery", 0.0)), 0, 0.65)
+	_gold_xp_remainder = clampi(int(data.get("gold_remainder", 0)), 0, 4)
+	if data.has("food_rng"):
+		_food_rng.state = int(data.food_rng)
+	jerky_left = maxf(0, float(data.get("jerky", 0.0)))
+	soda_left = maxf(0, float(data.get("soda", 0.0)))
+	honey_left = maxf(0, float(data.get("honey", 0.0)))
+	teeth_left = maxf(0.0, float(data.get("teeth", 0.0)))
+	garlic_left = maxf(0.0, float(data.get("garlic", 0.0)))
+	ice_left = maxf(0.0, float(data.get("ice", 0.0)))
+	mirror_left = maxf(0.0, float(data.get("mirror", 0.0)))
+	ice_batch = int(data.get("ice_batch", 0))
+	_activation_order.clear()
+	for kind: StringName in data.get("combat_order", TIMED_COMBAT.keys()):
+		if TIMED_COMBAT.has(kind) and (data.has("combat_order") or float(get(TIMED_COMBAT[kind])) > 0.0):
+			_activation_order.append(kind)
+	clear_sight_left = maxf(0, float(data.get("sight", 0.0)))
+	frozen_berry_left = maxf(0, float(data.get("berry", 0.0)))
+	rock_ward = data.get("ward", false)
+	if data.has("inventory"):
+		inventory.restore(data.inventory)
+	ring = BloodRing.new()
+	ring.streak = clampi(int(data.get("ring_streak", 0)), 0, 2) if _had_ring else 0
+	progression_changed.emit()
+
+
+func _update_stamina(delta: float, wants_run: bool) -> bool:
+	stamina = minf(stamina, stamina_max)
+	if exhausted and stamina >= stamina_max * (0.55 if wants_run else 0.18):
+		exhausted = false
+	if wants_run and not exhausted:
+		stamina = maxf(0.0, stamina - SPRINT_DRAIN * delta)
+		exhausted = stamina <= 0.0
+		_recovery_delay = 0.65
+		return not exhausted
+	var rest_time := maxf(0.0, delta - _recovery_delay)
+	_recovery_delay = maxf(0.0, _recovery_delay - delta)
+	stamina = minf(stamina_max, stamina + STAMINA_RECOVERY * rest_time)
+	return false
 
 
 ## Bind the generated world's surface sampler after the camp spawn has been set.
@@ -139,6 +279,12 @@ func _physics_process(delta: float) -> void:
 	global_position = _terrain.settle(global_position)
 	jerky_left = maxf(0.0, jerky_left - delta)
 	soda_left = maxf(0.0, soda_left - delta)
+	teeth_left = maxf(0.0, teeth_left - delta)
+	if garlic_left > 0.0:
+		garlic_left = maxf(0.0, garlic_left - delta)
+		queue_redraw()
+	ice_left = maxf(0.0, ice_left - delta)
+	mirror_left = maxf(0.0, mirror_left - delta)
 	frozen_berry_left = maxf(0.0, frozen_berry_left - delta)
 	clear_sight_left = maxf(0.0, clear_sight_left - delta)
 	_lava_recovery = maxf(0.0, _lava_recovery - delta)
@@ -149,23 +295,36 @@ func _physics_process(delta: float) -> void:
 	if _pulse_left > 0.0:
 		_pulse_left = maxf(0.0, _pulse_left - delta)
 		queue_redraw()
-	_change_hp(-DRAIN_PER_SECOND * unprotected_time)
+	var honey_time := minf(honey_left, delta)
+	honey_left -= honey_time
+	var drain := DRAIN_PER_SECOND * unprotected_time
+	if inventory.is_carrying(&"sickle_cell"):
+		drain += DRAIN_PER_SECOND * 0.20 * delta
+	_change_hp((40.0 / 6.0) * honey_time - drain)
 	if hp <= 0.0:
 		return
 
 	var rolling := _roll_left > 0.0
 	var shoved := _knockback.length_squared() > 1.0
 	var wading := _terrain.is_wading()
+	var wants_run := Input.is_action_pressed("run") and not direction.is_zero_approx() and not rolling and not wading and honey_left <= 0.0
+	var running := _update_stamina(delta, wants_run)
 	if rolling:
-		var snow_factor: float = 0.58 if region == 2 and frozen_berry_left <= 0.0 else 1.0
+		var on_snow := _terrain.surface in [BiomeData.Biome.ICE, BiomeData.Biome.ICE_TRAIL, BiomeData.Biome.BLUE_ICE, BiomeData.Biome.CREVASSE]
+		var snow_factor: float = 0.58 if on_snow and frozen_berry_left <= 0.0 else 1.0
 		velocity = _roll_direction * DODGE_SPEED * snow_factor * (0.65 if wading else 1.0)
+		if honey_left > 0.0:
+			velocity *= 0.10
 		_roll_left = maxf(0.0, _roll_left - delta)
 		var progress: float = 1.0 - _roll_left / DODGE_TIME
 		animated_sprite.rotation = signf(_roll_direction.x if _roll_direction.x != 0.0 else 1.0) * sin(progress * PI) * 0.47
 	else:
-		var pace := RUN_SPEED if Input.is_action_pressed("run") else SPEED
+		var pace := RUN_SPEED if running else SPEED
 		if wading:
 			pace = WADE_SPEED
+		pace *= 1.0 + 0.03 * upgrade_ranks[3]
+		if honey_left > 0.0:
+			pace *= 0.10
 		var target := direction * pace * (0.65 if _slow_left > 0.0 else 1.0)
 		var acceleration := WALK_BRAKING if direction.is_zero_approx() else WALK_ACCELERATION
 		_walking_velocity = _walking_velocity.move_toward(target, acceleration * delta)
@@ -271,7 +430,7 @@ func _fire(target: Vector2) -> void:
 	var aim: Vector2 = origin.direction_to(target)
 	if aim == Vector2.ZERO:
 		return
-	_shot_cooldown = SHOT_INTERVAL
+	_shot_cooldown = SHOT_INTERVAL / (1.0 + 0.05 * upgrade_ranks[2])
 	if soda_left <= 0.0:
 		_change_hp(-SHOT_COST)
 	if hp > 0.0:
@@ -345,9 +504,14 @@ func _change_hp(amount: float) -> void:
 	if hp <= 0.0:
 		return
 	hp = clampf(hp + amount, 0.0, max_hp)
+	stamina = minf(stamina, stamina_max)
 	if hp <= 0.0:
 		_shoot_held = false
 		died.emit()
+
+
+func recover_blood_hit() -> void:
+	_change_hp(2.0)
 
 
 func use_selected() -> void:
@@ -359,25 +523,62 @@ func use_selected() -> void:
 		notice.emit("This slot is empty")
 		return
 	var feedback: String = item.item_name
+	var blood_change := 0.0
 	match item.kind:
 		&"fresh_meat":
 			var recovered: float = minf(25.0, max_hp - hp)
-			_change_hp(25.0)
+			blood_change = 25.0
 			feedback = "Fresh Meat  +%d HP" % ceili(recovered)
 		&"salted_jerky":
 			jerky_left = 12.0
 			feedback = "Natural health drain paused"
+		&"honeycomb":
+			honey_left = 6.0
+			feedback = "Honeycomb · 40 HP over 6s, slow footing"
+		&"gold_star":
+			notice.emit("Gold Star · +20% enemy XP while carried")
+			return
+		&"vampire_teeth":
+			teeth_left = 6.0
+			feedback = "Vampire Teeth · first hit returns 2 HP"
+		&"sickle_cell":
+			notice.emit("Sickle Cell · piercing blood, +20% bleed while carried")
+			return
+		&"chalk":
+			set_chalk_mark(global_position)
+			notice.emit("Chalk mark moved to your position")
+			return
 		&"wild_berries":
 			if _food_rng.randi_range(0, 1) == 1:
 				var recovered: float = minf(50.0, max_hp - hp)
-				_change_hp(50.0)
+				blood_change = 50.0
 				feedback = "Ripe berries  +%d HP" % ceili(recovered)
 			else:
-				_change_hp(-10.0)
+				blood_change = -10.0
 				feedback = "Bitter berries  −10 HP"
 		&"soda_can":
 			soda_left = 6.0
 			feedback = "Blood shots are free for 6s"
+		&"garlic":
+			garlic_left = 4.0
+			feedback = "Garlic · contact guard for 4s"
+		&"ice_cube":
+			if ice_left <= 0.0:
+				ice_batch += 1
+			ice_left = 12.0
+			feedback = "Ice Cube · three hits freeze a foe"
+		&"cracked_mirror":
+			mirror_left = 8.0
+			feedback = "Cracked Mirror · shots ricochet once"
+		&"spare_battery":
+			var extended := _extend_combat_effect()
+			if extended == &"":
+				notice.emit("Battery kept · activate a combat effect first")
+				return
+			feedback = "%s   +3s" % Item.SUPPLIES[extended][1]
+		&"fridge_magnet", &"blood_ring", &"hemophilia":
+			notice.emit(item.description)
+			return
 		&"red_button":
 			_pulse_left = 0.32
 			pulse_requested.emit(global_position + SHOT_OFFSET)
@@ -395,16 +596,46 @@ func use_selected() -> void:
 		_:
 			notice.emit("%s can be dropped or thrown" % item.item_name)
 			return
+	if TIMED_COMBAT.has(item.kind):
+		_activation_order.erase(item.kind)
+		_activation_order.append(item.kind)
 	inventory.remove_item(slot)
+	if blood_change != 0.0:
+		_change_hp(blood_change)
 	if hp > 0.0:
 		notice.emit(feedback)
 
 
 ## A short single-line readout for active effects on the HUD.
+func _extend_combat_effect() -> StringName:
+	for index: int in range(_activation_order.size() - 1, -1, -1):
+		var kind := _activation_order[index]
+		var property: StringName = TIMED_COMBAT[kind]
+		var duration := float(get(property))
+		if duration > 0.0:
+			set(property, duration + 3.0)
+			return kind
+	return &""
+
+
 func get_status_text() -> String:
 	var active := PackedStringArray()
+	if inventory.is_carrying(&"blood_ring"):
+		active.append("Ring primed" if ring.streak == 2 else "Blood Ring %d/2" % ring.streak)
 	if not fly_mode and _terrain.is_wading():
 		active.append("Wading")
+	if honey_left > 0.0:
+		active.append("Honeycomb %ds" % ceili(honey_left))
+	if teeth_left > 0.0:
+		active.append("Vampire Teeth %ds" % ceili(teeth_left))
+	if garlic_left > 0.0:
+		active.append("Garlic %ds" % ceili(garlic_left))
+	if ice_left > 0.0:
+		active.append("Ice %ds" % ceili(ice_left))
+	if mirror_left > 0.0:
+		active.append("Mirror %ds" % ceili(mirror_left))
+	if exhausted:
+		active.append("Winded")
 	if clear_sight_left > 0.0:
 		active.append("Clear sight %ds" % ceili(clear_sight_left))
 	if rock_ward:
@@ -418,6 +649,23 @@ func get_status_text() -> String:
 	if _slow_left > 0.0:
 		active.append("Chilled %ds" % ceili(_slow_left))
 	return "  ·  ".join(active)
+
+
+## The field mark stays at a world position independently of the carried chalk.
+func set_chalk_mark(at: Vector2) -> void:
+	chalk_mark = at
+	if not is_instance_valid(_chalk_decal):
+		_chalk_decal = Line2D.new()
+		_chalk_decal.top_level = true
+		_chalk_decal.z_index = 2
+		_chalk_decal.width = 3.5
+		_chalk_decal.default_color = Color("#e8dcb9")
+		_chalk_decal.points = PackedVector2Array([Vector2(-12,5), Vector2(0,-7), Vector2(12,5), Vector2(-12,5), Vector2(0,12), Vector2(12,5)])
+		add_child(_chalk_decal)
+	_chalk_decal.visible = at.is_finite()
+	if at.is_finite():
+		_chalk_decal.global_position = at
+	chalk_changed.emit()
 
 
 func _apply_fly_mode() -> void:
@@ -470,6 +718,8 @@ func _draw() -> void:
 		draw_set_transform(Vector2(0, -6), 0.0, Vector2(1.0, 0.27))
 		draw_circle(Vector2.ZERO, 17.0, Color("#19252085"))
 	draw_set_transform(Vector2.ZERO)
+	if garlic_left > 0:
+		draw_arc(Vector2(0, -42), 63.0, 0.0, TAU, 56, Color("#cad69c99"), 3.0, true)
 	if _pulse_left > 0.0:
 		var progress: float = 1.0 - _pulse_left / 0.32
 		draw_arc(SHOT_OFFSET, maxf(1.0, progress * 360.0), 0.0, TAU, 56, Color(1.0, 0.6, 0.54, 1.0 - progress), 5.0, true)

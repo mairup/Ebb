@@ -3,6 +3,7 @@ extends Node2D
 ## World-space silhouettes for the encounter roster. Wolf poses share the field cast's pixel scale.
 
 const FIELD_CAST: Texture2D = preload("res://assets/field_cast.png")
+const OUTLAND: Texture2D = preload("res://assets/outland_creatures.png")
 const INK := Color("#272a35")
 const SHADOW := Color(0.08, 0.08, 0.13, 0.28)
 
@@ -33,11 +34,18 @@ func _draw() -> void:
 			var lift := absf(step) * -2.0 if moving and not tensing else 0.0
 			draw_set_transform(Vector2(0, 22 + lift), 0.0, Vector2(face, 1.0))
 			draw_texture_rect_region(FIELD_CAST, Rect2(-59, -112, 118, 118), source, coat)
-		&"spider", &"arctic_spider", &"rocky_spider": _spider(step)
+		&"spider", &"arctic_spider", &"rocky_spider":
+			var shell := Color.WHITE
+			if kind == &"arctic_spider":
+				shell = Color(1.28, 1.65, 1.9)
+			elif kind == &"rocky_spider":
+				shell = Color(1.5, 1.18, 0.88)
+			_cast(2, 112.0, face, step, shell)
 		&"marsh_flower": _flower()
 		&"ice_spirit", &"lava_spirit": _spirit()
-		&"rock_beetle": _beetle(step)
-		&"dwarf_thief": _thief(step)
+		&"rock_beetle": _cast(3, 118.0, face, step)
+		&"dwarf_thief": _cast(0, 94.0, face, step)
+		&"dwarf_pikeman": _cast(1, 128.0, face, step)
 		&"lava_golem": _golem(step)
 	if flash > 0.0:
 		draw_set_transform(Vector2.ZERO, 0.0)
@@ -48,30 +56,12 @@ func _draw() -> void:
 			draw_line(ray * (size - 4.0), ray * (size + 8.0), glint, 3.5)
 
 
-func _spider(step: float) -> void:
-	var shell := Color("#78586d")
-	var marking := Color("#c18280")
-	if kind == &"arctic_spider":
-		shell = Color("#dbe9e6")
-		marking = Color("#7db5d2")
-	elif kind == &"rocky_spider":
-		shell = Color("#a79984")
-		marking = Color("#d5aa80")
-	for side: int in [-1, 1]:
-		for i: int in 4:
-			var x: float = -18.0 + i * 10.0
-			var gait: float = step * (3.0 if i % 2 == 0 else -3.0)
-			var knee := Vector2(x * 1.45 + gait, side * (26.0 + absf(x) * 0.2))
-			var foot := knee + Vector2(x * 0.5 - 4.0 - gait, side * 11.0)
-			draw_polyline(PackedVector2Array([Vector2(x, side * 6), knee, foot]), INK, 5)
-	draw_circle(Vector2(-9, -2), 21, INK)
-	draw_circle(Vector2(-10, -5), 17, shell)
-	draw_line(Vector2(-18, -10), Vector2(-4, -5), marking, 4)
-	draw_line(Vector2(-17, 0), Vector2(-4, -5), marking, 4)
-	draw_circle(Vector2(15, 2), 14, INK)
-	draw_circle(Vector2(14, -1), 10, shell.darkened(0.22))
-	for y: int in [-5, 4]:
-		draw_circle(Vector2(22, y), 3.3, Color("#ffe4a3"))
+## Both atlas rows share a foot anchor. The lunge pose can be read from either direction.
+func _cast(column: int, side: float, face: float, step: float, tint: Color = Color.WHITE) -> void:
+	var lift := absf(step) * -2.0 if moving and not tensing else 0.0
+	draw_set_transform(Vector2(0, 22 + lift), 0.0, Vector2(face, 1.0))
+	var source := Rect2(column * 80, 80 if tensing else 0, 80, 80)
+	draw_texture_rect_region(OUTLAND, Rect2(-side * 0.5, -side * 0.95, side, side), source, tint)
 
 
 func _flower() -> void:
@@ -107,20 +97,6 @@ func _spirit() -> void:
 		draw_circle(hover + Vector2(cos(angle) * 31, sin(angle) * 20), 2.4, Color("#ffb665") if ember else Color("#e0ffff"))
 
 
-func _beetle(step: float) -> void:
-	for side: int in [-1, 1]:
-		for i: int in 3:
-			var x: float = -21.0 + i * 16.0
-			var knee := Vector2(x - 6, side * 23)
-			var foot := Vector2(x - 15 + step * (3.0 if i % 2 == 0 else -3.0), side * 33)
-			draw_polyline(PackedVector2Array([Vector2(x, side * 10), knee, foot]), INK, 6)
-	draw_colored_polygon(PackedVector2Array([Vector2(12, -9), Vector2(38, -15), Vector2(45, -24), Vector2(43, -6), Vector2(55, -4), Vector2(43, 4), Vector2(16, 8)]), Color("#c9aa83"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-36, -8), Vector2(-20, -27), Vector2(3, -26), Vector2(24, -12), Vector2(23, 12), Vector2(-2, 23), Vector2(-25, 18)]), INK)
-	draw_colored_polygon(PackedVector2Array([Vector2(-31, -8), Vector2(-18, -22), Vector2(1, -22), Vector2(14, -13), Vector2(-11, -1)]), Color("#bb9b83"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-30, -5), Vector2(-11, 1), Vector2(14, -9), Vector2(9, 8), Vector2(-3, 18), Vector2(-24, 13)]), Color("#826d67"))
-	draw_circle(Vector2(21, -6), 4.0, Color("#ffcd84"))
-
-
 func _golem(step: float) -> void:
 	var lift: float = -8.0 if tensing else 0.0
 	_rock(Vector2(-19, 32 + step * 3), Vector2(18, 19), Color("#5e5055"))
@@ -136,28 +112,6 @@ func _golem(step: float) -> void:
 	var crack := PackedVector2Array([Vector2(-12, -25), Vector2(-3, -13), Vector2(-10, -1), Vector2(5, 2), Vector2(-1, 19)])
 	draw_polyline(crack, Color("#a54337"), 8)
 	draw_polyline(crack, Color("#ffab54"), 3)
-
-
-func _thief(step: float) -> void:
-	# Cowl, square beard, and a cinched canvas sack give the snatcher a distinct profile.
-	var leather := Color("#845744")
-	var cloak := Color("#586e64")
-	draw_line(Vector2(-12, 9), Vector2(-14 - 5 * step, 27), INK, 10)
-	draw_line(Vector2(10, 8), Vector2(12 + 5 * step, 26), INK, 11)
-	draw_circle(Vector2(-19, -1), 17, INK)
-	draw_circle(Vector2(-21, -2), 13, Color("#b28756"))
-	draw_line(Vector2(-28, -10), Vector2(-16, -12), Color("#e0c27b"), 3)
-	var coat := PackedVector2Array([Vector2(-16,-19),Vector2(12,-18),Vector2(22,12),Vector2(10,20),Vector2(-20,17)])
-	draw_colored_polygon(coat, cloak)
-	draw_line(Vector2(-13,10), Vector2(16,6), leather, 6)
-	draw_rect(Rect2(3,5,7,5), Color("#d7b86f"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-21,-13),Vector2(-24,-34),Vector2(-9,-42),Vector2(10,-38),Vector2(23,-22),Vector2(10,-8)]), INK)
-	draw_colored_polygon(PackedVector2Array([Vector2(-19,-18),Vector2(-20,-32),Vector2(-9,-37),Vector2(5,-34),Vector2(15,-24),Vector2(-3,-27)]), cloak.lightened(0.16))
-	draw_rect(Rect2(2,-24,14,9), Color("#b98765"))
-	draw_line(Vector2(4,-22), Vector2(16,-23), INK, 3)
-	draw_circle(Vector2(18,-16), 5, Color("#deae80"))
-	draw_colored_polygon(PackedVector2Array([Vector2(-1,-16),Vector2(9,-10),Vector2(19,-13),Vector2(17,0),Vector2(8,6),Vector2(-3,-3)]), leather)
-	draw_line(Vector2(6,-6), Vector2(8,0), Color("#c28b61"), 2)
 
 
 func _rock(center: Vector2, extent: Vector2, color: Color) -> void:

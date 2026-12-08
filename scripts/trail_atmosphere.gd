@@ -9,6 +9,7 @@ const AMBIENT := [Color("#c1c9c0"), Color("#9cb7a9"), Color("#b7c8d3"), Color("#
 const WEATHER := [Vector3.ZERO, Vector3.RIGHT, Vector3.UP, Vector3.ZERO, Vector3.BACK]
 const FOG_PERIOD: float = 23.0 # Long enough for a clear crossing between dense banks.
 const KILN_PREVIEW_MARGIN := 256.0 # About one second at a run before entering the room.
+var _underground := false
 var under_roof: bool = false:
 	set(value):
 		under_roof = value
@@ -86,6 +87,15 @@ func add_lamp(holder: Node2D, offset: Vector2, radius_scale: float, color: Color
 	return light
 
 
+func set_underground(value: bool) -> void:
+	_underground = value
+	under_roof = value
+	_camera.offset = Vector2.ZERO
+	if value:
+		_weather = Vector3.ZERO
+		_rain = 0.0
+
+
 func _process(delta: float) -> void:
 	if _player == null:
 		return
@@ -97,15 +107,15 @@ func _process(delta: float) -> void:
 		look = (_kiln.hazard - _camera.global_position) * 0.5
 	if not _camera.offset.is_equal_approx(look):
 		_camera.offset = _camera.offset.lerp(look, 1.0 - exp(-4.0 * delta))
-	_ambient.color = _ambient.color.lerp(AMBIENT[region], ease)
-	var weather_target: Vector3 = WEATHER[region]
+	_ambient.color = _ambient.color.lerp(Color("#b5b7a9") if _underground else AMBIENT[region], ease)
+	var weather_target: Vector3 = Vector3.ZERO if _underground else WEATHER[region]
 	if under_roof:
 		weather_target *= Vector3(1.0, 0.18, 0.18)
 	_weather = _weather.lerp(weather_target, ease)
 	_time = fmod(_time + delta, 3600.0)
 	var rain_phase := fmod(_time, 34.0)
 	var rain_band := smoothstep(3.0, 7.0, rain_phase) * (1.0 - smoothstep(14.0, 18.0, rain_phase))
-	var rain_target := rain_band if region in [0, 1] else 0.0
+	var rain_target := rain_band if not _underground and region in [0, 1] else 0.0
 	_rain = lerpf(_rain, rain_target * (0.14 if under_roof else 1.0), ease)
 	if region == 1:
 		_swamp_time = fmod(_swamp_time + delta, FOG_PERIOD)
@@ -120,6 +130,6 @@ func _process(delta: float) -> void:
 
 ## Dense banks cross the swamp slowly, leaving a clear interval between them.
 func fog_density() -> float:
-	if _player.region != 1 or _player.clear_sight_left > 0.0:
+	if _underground or _player.region != 1 or _player.clear_sight_left > 0.0:
 		return 0.0
 	return smoothstep(1.0, 4.5, _swamp_time) * (1.0 - smoothstep(11.0, 15.0, _swamp_time))

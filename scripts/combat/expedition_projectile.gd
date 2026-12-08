@@ -5,6 +5,13 @@ var motion: Vector2
 var damage: float
 var life: float
 var radius: float
+var max_targets: int = 1
+var restores_blood: bool = false
+var mirror := false
+var bounced := false
+var ring: BloodRing
+var round: BloodRing.Round
+var hit_ids := PackedInt64Array()
 
 
 func _draw() -> void:
@@ -13,6 +20,10 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(-28, 0), Vector2(-1, -6), Vector2(7, 0), Vector2(-1, 6)]), Color("#8f2549"))
 			draw_circle(Vector2.ZERO, 6, Color("#f15075"))
 			draw_circle(Vector2(2, -2), 2.5, Color("#ffe4ac"))
+			if max_targets > 1:
+				draw_arc(Vector2(-12, -6), 13, 0.33, 2.90, 8, Color("#e8a098"), 2)
+			if bounced:
+				draw_line(Vector2(-22, 3), Vector2(-4, 3), Color("#e0d7b4"), 2)
 		&"web", &"heavy_web":
 			draw_circle(Vector2.ZERO, 12, Color("#284052"), false, 4)
 			draw_arc(Vector2.ZERO, 10, 0, TAU, 7, Color("#e6f4e3"), 2)

@@ -14,6 +14,28 @@ func bind_terrain(query: Callable) -> void:
 	_surface_query = query
 
 
+func is_carrying(kind: StringName) -> bool:
+	for supply: Item in inventory_array:
+		if supply != null and supply.kind == kind:
+			return true
+	return false
+
+
+func snapshot() -> Dictionary:
+	var supplies: Array[String] = []
+	for item: Item in inventory_array:
+		supplies.append(item.record_key() if item != null else "")
+	return {"slots": supplies, "selected": selected_slot}
+
+
+func restore(data: Dictionary) -> void:
+	var slots: Array = data.get("slots", [])
+	for i: int in MAX_SLOTS:
+		inventory_array[i] = Item.from_key(str(slots[i])) if i < slots.size() else null
+	selected_slot = clampi(int(data.get("selected", 0)), 0, MAX_SLOTS - 1)
+	changed.emit()
+
+
 func add_item(item: Item) -> bool:
 	var index: int = inventory_array.find(null)
 	if item == null or index == -1:

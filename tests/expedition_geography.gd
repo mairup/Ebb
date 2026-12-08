@@ -13,7 +13,7 @@ func _initialize() -> void:
 	var routes: Dictionary[int, bool] = {}
 	for index: int in 32:
 		var world := WorldSeed.new(index * 521063)
-		var generator := ChunkGenerator.new(world)
+		var generator := ChunkGenerator.original_survey(world)
 		routes[roundi(ExpeditionRoute.center_y(1400, world.master_seed))] = true
 		for stage: int in 5:
 			var station := ExpeditionRoute.point(stage, world.master_seed)
@@ -42,7 +42,7 @@ func _initialize() -> void:
 		var coord := Vector2i(index - 7, index % 4 - 2)
 		var map := generator.generate_chunk(coord)
 		generator.generate_chunk(coord + Vector2i.LEFT)
-		if map != ChunkGenerator.new(world).generate_chunk(coord):
+		if map != ChunkGenerator.original_survey(world).generate_chunk(coord):
 			_fail("seed replay changed a chunk", index, 0)
 	if routes.size() < 24:
 		_fail("seeds produced too few distinct trail bends", 0, routes.size())

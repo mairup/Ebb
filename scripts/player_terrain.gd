@@ -27,7 +27,7 @@ func _sample(at: Vector2) -> BiomeData.Biome:
 
 
 func _blocked(kind: BiomeData.Biome) -> bool:
-	return kind == BiomeData.Biome.WATER or kind == BiomeData.Biome.MOLTEN
+	return kind in [BiomeData.Biome.WATER, BiomeData.Biome.MOLTEN, BiomeData.Biome.CAVE_WALL]
 
 
 ## Restore a displaced actor to a bank, including when a scene starts inside water.

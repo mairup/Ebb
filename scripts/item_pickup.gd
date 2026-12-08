@@ -14,6 +14,8 @@ var _collected: bool = false
 var _terrain := preload("res://scripts/player_terrain.gd").new()
 var _released_by: PlayerInventory
 var _released_at: Vector2
+var _magnet_owner: ExpeditionPlayer
+var _magnet_reach := false
 
 
 func _ready() -> void:
@@ -29,6 +31,33 @@ func _ready() -> void:
 		ItemIcons.register_from_sprite(item.item_ID, icon_sprite)
 	body_exited.connect(_on_body_exited)
 	set_physics_process(false)
+	if item.kind in Item.FOODS:
+		_bind_magnet.call_deferred()
+
+
+func _bind_magnet() -> void:
+	for actor: Node in get_tree().get_nodes_in_group("player"):
+		if actor is ExpeditionPlayer and actor.get_parent() == get_parent():
+			_magnet_owner = actor
+			_magnet_owner.inventory.changed.connect(_check_magnet)
+			_check_magnet()
+			return
+
+
+func _check_magnet() -> void:
+	_magnet_reach = _magnet_owner.inventory.is_carrying(&"fridge_magnet")
+	set_physics_process(_magnet_reach or _throw_left > 0.0 or is_instance_valid(_nearby_inventory))
+
+
+func _in_magnetic_reach() -> bool:
+	if not _magnet_reach or not is_instance_valid(_magnet_owner):
+		return false
+	# Halving the separation gives exactly twice the existing rectangle/circle contact envelope.
+	var circle := $CollisionShape2D as CollisionShape2D
+	var body := _magnet_owner.collision_shape
+	var separation := (circle.global_position - body.global_position).abs() * 0.5
+	var edge := (separation - (body.shape as RectangleShape2D).size * 0.5).max(Vector2.ZERO)
+	return edge.length_squared() <= (circle.shape as CircleShape2D).radius ** 2
 
 
 func _draw() -> void:
@@ -76,13 +105,16 @@ func _physics_process(delta: float) -> void:
 		_throw_velocity = _throw_velocity.move_toward(Vector2.ZERO, THROW_SPEED * delta / THROW_TIME)
 		_throw_left = maxf(0.0, _throw_left - delta)
 		return
-	if not is_instance_valid(_nearby_inventory):
+	if not is_instance_valid(_nearby_inventory) and not _magnet_reach:
 		set_physics_process(false)
 		return
 	_retry_left -= delta
 	if _retry_left <= 0.0:
 		_retry_left = 0.20
-		_try_collect()
+		if is_instance_valid(_nearby_inventory):
+			_try_collect(_nearby_inventory)
+		elif _in_magnetic_reach():
+			_try_collect(_magnet_owner.inventory)
 
 
 func _on_body_entered(body: Node2D) -> void:
@@ -91,25 +123,25 @@ func _on_body_entered(body: Node2D) -> void:
 	_nearby_inventory = body.get_node_or_null("Inventory") as PlayerInventory
 	if _nearby_inventory != null:
 		set_physics_process(true)
-		_try_collect()
+		_try_collect(_nearby_inventory)
 
 
 func _on_body_exited(body: Node2D) -> void:
 	if _nearby_inventory != null and _nearby_inventory.get_parent() == body:
-		if _nearby_inventory == _released_by:
+		if _nearby_inventory == _released_by and body.global_position.distance_squared_to(_released_at) >= 16.0 * 16.0:
 			_released_by = null
 		_nearby_inventory = null
 
 
-func _try_collect() -> void:
+func _try_collect(source: PlayerInventory) -> void:
 	if _collected or _throw_left > 0.0:
 		return
 	# On a tiny ledge the only legal landing can overlap the person who dropped it.
 	# Let them put it down, then step toward it to take it back.
-	if _nearby_inventory == _released_by:
-		var feet := (_nearby_inventory.get_parent() as Node2D).global_position
+	if source == _released_by:
+		var feet := (source.get_parent() as Node2D).global_position
 		if feet.distance_squared_to(_released_at) < 16.0 * 16.0:
 			return
-	if _nearby_inventory.add_item(item):
+	if source.add_item(item):
 		_collected = true
 		queue_free()

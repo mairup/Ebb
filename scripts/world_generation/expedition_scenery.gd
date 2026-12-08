@@ -18,6 +18,7 @@ var _sites: Dictionary[int, Vector2] = {}
 var _route_marks: Array[Transform2D] = []
 var _route_regions := PackedInt32Array()
 var _route_indices := PackedInt32Array()
+var _survey_posts: Array[Transform2D] = []
 var _chunk_edge: float
 
 
@@ -32,9 +33,12 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	var chunk_bounds := Rect2(position, Vector2.ONE * _chunk_edge)
-	_place_road_traces(chunk_bounds, generator)
+	if generator.atlas != null:
+		_place_district_traces(chunk_bounds, generator)
+	else:
+		_place_road_traces(chunk_bounds, generator)
 	var footprints: Array[Rect2] = []
-	for stage: int in STATION_OFFSETS.size():
+	for stage: int in (STATION_OFFSETS.size() if generator.atlas == null else 0):
 		var station_x: float = ExpeditionRoute.point(stage, seed_value).x + STATION_OFFSETS[stage]
 		var at := Vector2(station_x, ExpeditionRoute.center_y(station_x, seed_value) - 117.0)
 		var footprint := Rect2(at - Vector2(210, 230), Vector2(420, 265))
@@ -54,7 +58,7 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 			if obscures_ruin:
 				continue
 			var tile := origin + Vector2i(x, y)
-			var region: int = ExpeditionRoute.region_at(at, seed_value)
+			var region := generator.region_at(at)
 			var surface: BiomeData.Biome = cells[tile]
 			var density: float = rng.randf()
 			var variant: int
@@ -73,7 +77,7 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 				region = 3
 				variant = rng.randi_range(3, 5)
 				scale_factor = rng.randf_range(0.9, 1.4)
-			elif surface in BiomeData.TRAILS or absf(at.y - ExpeditionRoute.center_y(at.x, seed_value)) < 152.0:
+			elif surface in BiomeData.TRAILS or (generator.atlas == null and absf(at.y - ExpeditionRoute.center_y(at.x, seed_value)) < 152.0):
 				if density > 0.06:
 					continue
 				variant = 5
@@ -102,6 +106,32 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 						continue
 			_sources.append(Rect2(Vector2(variant, region) * FRAME, FRAME))
 			_destinations.append(Rect2((local - FEET * scale_factor).round(), (FRAME * scale_factor).round()))
+
+
+## Survey ribbons stop at clearings, leaving room for each settlement's own silhouette.
+func _place_district_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
+	for route: PackedVector2Array in generator.atlas.links:
+		for i: int in range(1, route.size()):
+			var start := route[i - 1]
+			var end := route[i]
+			if not Rect2(start, Vector2.ZERO).expand(end).grow(80).intersects(bounds):
+				continue
+			var leg := end - start
+			var count := maxi(1, ceili(leg.length() / 42.0))
+			for j: int in count:
+				var at := start + leg * ((j + 0.5) / count)
+				var tile := Vector2i((at / ExpeditionRoute.TILE_SIZE).floor())
+				if not bounds.has_point(at) or generator.atlas.is_clearing(tile):
+					continue
+				var region := generator.region_at(at)
+				var ford := generator.sample_biome(tile) == BiomeData.Biome.RIVER_FORD
+				var index := j + i * 7
+				if ford or index % 3 == 0:
+					_route_marks.append(Transform2D(leg.angle(), at - position))
+					_route_regions.append(5 if ford else region)
+					_route_indices.append(index)
+				if j == count / 2 and not ford:
+					_survey_posts.append(Transform2D(leg.angle(), at - position + leg.normalized().orthogonal() * 63.0))
 
 
 func _place_road_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
@@ -169,6 +199,12 @@ func _draw() -> void:
 				draw_circle(Vector2.ZERO, length, Color("#93917b"))
 				draw_line(Vector2(-length * 0.57, -3), Vector2(2, -8), Color("#c1bba4"), 2.0)
 	draw_set_transform(Vector2.ZERO)
+	for post: Transform2D in _survey_posts:
+		var foot := post.origin
+		var tip := foot + Vector2(1, -33)
+		draw_line(foot, foot + Vector2(11, 3), Color("#26322e68"), 4)
+		draw_line(foot, tip, Color("#514b40"), 4)
+		draw_line(tip, tip + post.x * 11 + Vector2(1, 3), Color("#d89963"), 5)
 	for i: int in _sources.size():
 		draw_texture_rect_region(SHEET, _destinations[i], _sources[i], Color("#d4d7c7"))
 	for stage: int in _sites:

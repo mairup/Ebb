@@ -3,9 +3,18 @@ extends Control
 
 signal action_requested
 signal pause_requested
+signal interaction_requested
+signal map_requested
+signal site_pinned(site_id: int)
+signal upgrade_chosen(index: int)
+signal upgrades_requested
+signal continue_requested
+signal fresh_requested
 
-enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT }
+enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT, MAP, UPGRADE }
 const BASE := Vector2(1920, 1080)
+const ADVANCES := ["Max HP", "Shot damage", "Fire rate", "Movement"]
+const GAINS := ["+5 HP", "+5%", "+5%", "+3%"]
 const PAPER := Color("#e8e4cf")
 const STOCK := Color("#d0cbb5")
 const INK := Color("#171e1d")
@@ -23,11 +32,19 @@ const FIELD_NOTES := [
 	"You can wade through shallow water. Deep water forces you back to shore.",
 	"Fog hides the far bank. Eating a carrot clears your sight for twelve seconds.",
 	"Snow shortens a dodge. A frozen berry gives you twelve seconds of sure footing.",
-	"Orange ribbons mark the quarry road. Painted arrows at the huts point back toward it.",
+	"Quarry beetles lower their heads before charging. Survey your approach from the edge of a settlement.",
 	"A darkening shadow marks a falling rock. Dragon fruit protects against one impact.",
 ]
 
 var screen: Screen = Screen.TITLE
+var chapter: int = 1
+var catalogue: Dictionary = {}
+var salvage: bool = false
+var has_resume: bool = false:
+	set(value):
+		has_resume = value
+		if is_node_ready() and screen == Screen.TITLE:
+			show_screen(screen)
 var hp: float = 100.0
 var max_hp: float = 100.0
 var region: int = 0
@@ -43,19 +60,36 @@ var kills: int = 0
 var seed_value: int = 0
 var damage_flash: float = 0.0
 var journal_notes := PackedStringArray()
+var _field := FieldReadout.new()
 var _message: String = ""
 var _message_time: float = 0.0
-var _recovery_time: float = 0.0
+var _level: int = 1
+var _xp: int = 0
+var _xp_needed: int = 24
+var _points: int = 0
+var _stamina: float = 100.0
+var _stamina_max: float = 100.0
+var _ranks := PackedInt32Array([0, 0, 0, 0])
+var _upgrade_focus: int = 0
+var _training_age: float = 1.0
+var _chart := SurveyChart.new()
 var _speaker: String = ""
 var _lines: String = ""
 var _portrait: Texture2D
 var _button := Button.new()
 var _notes := RichTextLabel.new()
-var _cover := TextureRect.new()
+var _page_age: float = 1.0
+var _stamp_age: float = 2.0
+var _stamp_pick: int = -1
+var _stamp_rank: int = 0
+var _book_body := SystemFont.new()
+var _pencil := SystemFont.new()
+const FRESH_LINK := Rect2(242, 804, 519, 58)
+const JOURNAL_MAP := Rect2(574, 858, 290, 65)
+const BANK_POINT := Rect2(1438, 866, 280, 62)
 var _paper_grain: Texture2D
 var _serif := SystemFont.new()
 var _body := SystemFont.new()
-var _mono := SystemFont.new()
 
 
 func _ready() -> void:
@@ -67,38 +101,35 @@ func _ready() -> void:
 	_serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
 	_serif.font_weight = 700
 	_body.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
-	_mono.font_names = PackedStringArray(["Consolas", "DejaVu Sans Mono", "monospace"])
-	_cover.texture = preload("res://assets/title_landscape.png")
-	_cover.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_cover.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cover.show_behind_parent = true
-	var negative := ShaderMaterial.new()
-	negative.shader = preload("res://assets/field_negative.gdshader")
-	_cover.material = negative
-	add_child(_cover)
-	_notes.add_theme_font_override("normal_font", _body)
-	_notes.add_theme_font_size_override("normal_font_size", 27)
-	_notes.add_theme_color_override("default_color", INK)
+	_book_body.font_names = PackedStringArray(["Georgia", "Liberation Serif", "DejaVu Serif"])
+	_pencil.font_names = PackedStringArray(["Segoe Print", "Palatino Linotype", "Georgia", "DejaVu Serif"])
+	_pencil.font_italic = true
+	_notes.add_theme_font_override("normal_font", _book_body)
+	_notes.add_theme_font_size_override("normal_font_size", 28)
+	_notes.add_theme_color_override("default_color", FieldLedger.INK)
 	_notes.add_theme_constant_override("line_separation", 3)
 	_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_notes)
 	add_child(_button)
-	_button.add_theme_font_override("font", _mono)
-	_button.add_theme_font_size_override("font_size", 25)
+	_button.add_theme_font_override("font", _book_body)
+	_button.add_theme_font_size_override("font_size", 29)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_button.add_theme_color_override(state, PAPER)
-	_button.add_theme_stylebox_override("normal", _button_style(Color("#29312e"), RIM))
-	_button.add_theme_stylebox_override("hover", _button_style(Color("#385040"), GREEN))
-	_button.add_theme_stylebox_override("pressed", _button_style(INK, PAPER))
+	_button.add_theme_stylebox_override("normal", _button_style(FieldLedger.MOSS, Color("#927749")))
+	_button.add_theme_stylebox_override("hover", _button_style(Color("#536345"), Color("#ae8448")))
+	_button.add_theme_stylebox_override("pressed", _button_style(Color("#313e2c"), FieldLedger.GOLD))
 	var focus_style := StyleBoxFlat.new()
 	focus_style.draw_center = false
 	focus_style.set_border_width_all(2)
-	focus_style.border_color = GREEN
+	focus_style.border_color = Color("#eed6a0")
 	_button.add_theme_stylebox_override("focus", focus_style)
 	_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_button.focus_mode = Control.FOCUS_ALL
-	_button.pressed.connect(func() -> void: action_requested.emit())
+	_button.pressed.connect(_primary)
+	_chart.setup(_serif, _book_body, _pencil, _paper_grain)
+	add_child(_chart)
+	_chart.pin_requested.connect(site_pinned.emit)
+	_chart.close_requested.connect(map_requested.emit)
 	resized.connect(_layout)
 	show_screen(Screen.TITLE)
 
@@ -107,7 +138,11 @@ func _button_style(fill: Color, outline: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
 	style.set_border_width_all(1)
-	style.border_width_left = 5
+	style.border_width_left = 4
+	style.set_corner_radius_all(3)
+	style.shadow_color = Color("#4b352d65")
+	style.shadow_size = 2
+	style.shadow_offset = Vector2(1,3)
 	style.border_color = outline
 	return style
 
@@ -125,41 +160,86 @@ func _print_grain() -> Texture2D:
 
 func _layout() -> void:
 	var k := minf(size.x / BASE.x, size.y / BASE.y)
-	var origin := (size - BASE * k) * 0.5
-	_cover.position = origin
-	_cover.size = BASE * k
-	_notes.position = origin + Vector2(194, 486) * k
+	var origin := (size - BASE * k) * 0.5 + Vector2.DOWN * _page_shift() * k
+	_chart.position = origin
+	_chart.scale = Vector2.ONE * k
+	_notes.position = origin + Vector2(173, 423) * k
 	_notes.scale = Vector2.ONE * k
-	_notes.size = Vector2(842, 412)
-	var corner := Vector2(128, 750)
+	_notes.size = Vector2(710, 240)
+	var corner := Vector2(164, 715)
 	if screen == Screen.PAUSE:
-		corner = Vector2(1185, 867)
+		corner = Vector2(170, 858)
 	elif screen == Screen.DIALOGUE:
-		corner = Vector2(1430, 827)
+		corner = Vector2(1410, 852)
 	_button.scale = Vector2.ONE * k
 	_button.position = origin + corner * k
-	_button.size = Vector2(322, 65)
+	_button.size = Vector2(426 if screen in [Screen.TITLE, Screen.VICTORY] else 322, 65)
 
 
 func show_screen(next: Screen) -> void:
+	if screen != next or not is_node_ready():
+		_page_age = 0.0
 	screen = next
-	if next == Screen.VICTORY:
-		_recovery_time = 0.0
-	_cover.visible = screen in [Screen.TITLE, Screen.VICTORY, Screen.DEFEAT]
 	_notes.visible = screen == Screen.PAUSE
-	_button.visible = screen != Screen.PLAY
+	_button.visible = screen in [Screen.TITLE, Screen.PAUSE, Screen.DIALOGUE, Screen.VICTORY, Screen.DEFEAT]
+	_chart.visible = screen == Screen.MAP
 	match screen:
-		Screen.TITLE: _button.text = "Begin expedition    ›"
+		Screen.TITLE: _button.text = "Resume expedition   ↗" if has_resume else "Set out   ↗"
 		Screen.PAUSE:
-			_button.text = "Close journal    ›"
+			_button.text = "Close journal"
 			var entries := journal_notes.duplicate()
 			entries.reverse()
-			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "No observations yet."
+			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "Notes from the field will collect here."
 			_notes.get_v_scroll_bar().value = 0.0
-		Screen.DIALOGUE: _button.text = "Continue    ›"
-		Screen.VICTORY, Screen.DEFEAT: _button.text = "New expedition    ›"
+		Screen.DIALOGUE: _button.text = "Continue   ↗"
+		Screen.VICTORY: _button.text = "Accept next survey   ↗"
+		Screen.DEFEAT: _button.text = "Return to camp   ↗"
+		Screen.MAP:
+			_chart.chapter = chapter
+			_chart.seed_value = seed_value
+			_chart.open_chart()
+		Screen.UPGRADE:
+			_upgrade_focus = 0
+			_training_age = 0.0
 	_layout()
 	queue_redraw()
+
+
+func set_chart(atlas: SurveyAtlas, discovered: Dictionary, rumors: Dictionary, candidates: PackedInt32Array, pin: int, player_at: Vector2, chart_chalk := Vector2.INF) -> void:
+	_chart.chapter = chapter
+	_chart.seed_value = seed_value
+	_chart.chalk_mark = chart_chalk
+	_chart.set_data(atlas, discovered, rumors, candidates, pin, player_at)
+
+
+func bind_chart_ground(generator: ChunkGenerator) -> void:
+	_chart.ground = generator
+
+
+func set_vitals(player: ExpeditionPlayer) -> void:
+	hp = player.hp
+	max_hp = player.max_hp
+	_level = player.level
+	_xp = player.xp
+	_xp_needed = player.xp_needed
+	_points = player.upgrade_points
+	_stamina = player.stamina
+	_stamina_max = player.stamina_max
+	_ranks = player.upgrade_ranks
+
+
+func _primary() -> void:
+	if screen == Screen.VICTORY:
+		continue_requested.emit()
+	else:
+		action_requested.emit()
+
+
+func _fresh() -> void:
+	if screen == Screen.VICTORY:
+		action_requested.emit()
+	else:
+		fresh_requested.emit()
 
 
 func talk(speaker: String, words: String) -> void:
@@ -184,6 +264,9 @@ func notify(words: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		_mouse_event(event as InputEventMouse)
+		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed:
 		return
@@ -194,148 +277,269 @@ func _input(event: InputEvent) -> void:
 		return
 	if key.echo:
 		return
+	if screen == Screen.MAP:
+		get_viewport().set_input_as_handled()
+		match key.keycode:
+			KEY_M, KEY_ESCAPE: map_requested.emit()
+			KEY_ENTER, KEY_KP_ENTER: _chart.activate_selected()
+			KEY_LEFT: _chart.move_selection(Vector2.LEFT, false)
+			KEY_RIGHT: _chart.move_selection(Vector2.RIGHT, false)
+			KEY_UP: _chart.move_selection(Vector2.UP, false)
+			KEY_DOWN: _chart.move_selection(Vector2.DOWN, false)
+			KEY_TAB: _chart.move_selection(Vector2.ZERO, true)
+			KEY_Z: _chart.toggle_overview()
+		return
+	if screen == Screen.UPGRADE:
+		get_viewport().set_input_as_handled()
+		match key.keycode:
+			KEY_1, KEY_2, KEY_3, KEY_4: _select_upgrade(key.keycode - KEY_1)
+			KEY_ENTER, KEY_KP_ENTER: _select_upgrade(_upgrade_focus)
+			KEY_LEFT, KEY_UP: _upgrade_focus = posmod(_upgrade_focus - 1, 4)
+			KEY_RIGHT, KEY_DOWN, KEY_TAB: _upgrade_focus = posmod(_upgrade_focus + 1, 4)
+			KEY_U, KEY_ESCAPE: upgrades_requested.emit()
+		return
+	if key.keycode == KEY_M and screen in [Screen.PLAY, Screen.PAUSE]:
+		get_viewport().set_input_as_handled()
+		map_requested.emit()
+		return
+	if key.keycode == KEY_U and screen == Screen.PLAY and _points > 0:
+		get_viewport().set_input_as_handled()
+		upgrades_requested.emit()
+		return
+	if key.keycode == KEY_R and (screen == Screen.VICTORY or (screen == Screen.TITLE and has_resume)):
+		get_viewport().set_input_as_handled()
+		_fresh()
+		return
 	var toggle_journal := key.keycode in [KEY_J, KEY_ESCAPE] and screen in [Screen.PLAY, Screen.PAUSE]
-	if toggle_journal or (key.keycode == KEY_ESCAPE and screen == Screen.DIALOGUE):
+	if toggle_journal:
 		get_viewport().set_input_as_handled()
 		pause_requested.emit()
-	elif screen != Screen.PLAY and (key.keycode in [KEY_ENTER, KEY_KP_ENTER] or (screen == Screen.DIALOGUE and key.keycode == KEY_E)):
+	elif screen != Screen.PLAY and (key.keycode in [KEY_ENTER, KEY_KP_ENTER] or (screen == Screen.DIALOGUE and key.keycode in [KEY_E, KEY_ESCAPE])):
 		get_viewport().set_input_as_handled()
-		action_requested.emit()
+		_primary()
+
+
+func _mouse_event(event: InputEventMouse) -> void:
+	if not is_visible_in_tree() or size.x < 1:
+		return
+	var k := minf(size.x / BASE.x, size.y / BASE.y)
+	var at := (get_local_mouse_event_position(event) - (size - BASE * k) * 0.5) / k - Vector2.DOWN * _page_shift()
+	var click := event as InputEventMouseButton
+	var pressed := click != null and click.button_index == MOUSE_BUTTON_LEFT and click.pressed
+	match screen:
+		Screen.MAP:
+			if event is InputEventMouseMotion:
+				_chart.hover_at(at)
+			elif pressed:
+				get_viewport().set_input_as_handled()
+				_chart.click_at(at)
+		Screen.UPGRADE:
+			for i: int in 4:
+				if _card_rect(i).has_point(at):
+					_upgrade_focus = i
+					if pressed:
+						get_viewport().set_input_as_handled()
+						_select_upgrade(i)
+					return
+			if pressed and BANK_POINT.has_point(at):
+				get_viewport().set_input_as_handled()
+				upgrades_requested.emit()
+		Screen.TITLE, Screen.VICTORY:
+			if pressed and (has_resume or screen == Screen.VICTORY) and FRESH_LINK.has_point(at):
+				get_viewport().set_input_as_handled()
+				_fresh()
+		Screen.PAUSE:
+			if pressed and JOURNAL_MAP.has_point(at):
+				get_viewport().set_input_as_handled()
+				map_requested.emit()
+		Screen.PLAY:
+			if pressed and FieldReadout.tag_rect(_body, FieldReadout.MAP_TAG, "M", "Map", 22).has_point(at):
+				get_viewport().set_input_as_handled()
+				map_requested.emit()
+			elif pressed and FieldReadout.tag_rect(_body, FieldReadout.JOURNAL_TAG, "J", "Journal", 22).has_point(at):
+				get_viewport().set_input_as_handled()
+				pause_requested.emit()
+			elif pressed and _points > 0 and FieldReadout.tag_rect(_body, FieldReadout.TRAINING_TAG, "U", "Choose training", 24).has_point(at):
+				get_viewport().set_input_as_handled()
+				upgrades_requested.emit()
+			elif pressed and not prompt.is_empty() and _field.prompt_rect.has_point(at):
+				get_viewport().set_input_as_handled()
+				interaction_requested.emit()
+
+
+func get_local_mouse_event_position(event: InputEventMouse) -> Vector2:
+	return get_global_transform_with_canvas().affine_inverse() * event.position
 
 
 func _process(delta: float) -> void:
+	if _page_age < 0.6:
+		_page_age = minf(0.6, _page_age + delta)
+		_layout()
+	_stamp_age = minf(2.0, _stamp_age + delta)
 	if screen == Screen.PLAY:
+		var course := Vector2.ZERO
+		if _chart.atlas != null and _chart.pinned >= 0 and _chart.pinned < _chart.atlas.sites.size():
+			course = _chart.atlas.sites[_chart.pinned].position - _chart.player_at
+		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), float(_xp) / maxi(_xp_needed, 1), _level, course, field_sign, prompt)
 		_message_time = maxf(0, _message_time - delta)
 		damage_flash = maxf(0, damage_flash - delta * 2.8)
-	elif screen == Screen.VICTORY:
-		_recovery_time = minf(1.6, _recovery_time + delta)
+	elif screen == Screen.UPGRADE:
+		_training_age = minf(1.0, _training_age + delta)
 	queue_redraw()
 
 
 func _draw() -> void:
 	if size.x < 1:
 		return
-	var k := minf(size.x / BASE.x, size.y / BASE.y)
-	draw_set_transform((size - BASE * k) * 0.5, 0, Vector2.ONE * k)
+	_menu_transform()
 	match screen:
 		Screen.PLAY: _draw_play()
 		Screen.PAUSE: _draw_journal()
 		Screen.DIALOGUE: _draw_dialogue()
+		Screen.MAP: pass # The chart child draws its own sheet at this scale.
+		Screen.UPGRADE: _draw_upgrades()
 		_: _draw_cover()
+	if screen in [Screen.TITLE, Screen.PAUSE, Screen.VICTORY, Screen.DEFEAT, Screen.UPGRADE]:
+		FieldLedger.turn_page(self, _page_age)
+	if _stamp_age < 1.15 and _stamp_pick >= 0 and screen in [Screen.PLAY, Screen.UPGRADE]:
+		_draw_training_stamp()
+
+
+func _page_shift() -> float:
+	if screen == Screen.PLAY:
+		return 0.0
+	var progress := clampf(_page_age / 0.36, 0.0, 1.0)
+	return 32.0 * pow(1.0 - progress, 3.0)
+
+
+func _menu_transform(at: Vector2 = Vector2.ZERO, rotation_rad: float = 0.0, zoom: float = 1.0) -> void:
+	var k := minf(size.x / BASE.x, size.y / BASE.y)
+	var origin := (size - BASE * k) * 0.5 + Vector2.DOWN * _page_shift() * k
+	draw_set_transform(origin + at * k, rotation_rad, Vector2.ONE * k * zoom)
 
 
 func _draw_cover() -> void:
-	var black := Color("#0a0e0e")
-	draw_rect(Rect2(0, 0, BASE.x, 61), black)
-	draw_rect(Rect2(0, 922, BASE.x, 158), black)
-	_wash(Rect2(0, 61, 1310, 861), Color(0.02, 0.035, 0.032, 0.96), Color(0.02, 0.035, 0.032, 0.0))
-	draw_line(Vector2(82, 923), Vector2(1838, 923), RIM, 1)
+	FieldLedger.book(self)
 	var title := "Ebb"
-	var rubric := "THE LOST ARM"
-	var copy := "Your arm is missing. Blood seeps through the bandage. Find it while you still have strength to walk."
-	var title_size := 232
+	var caption := "Field Survey"
+	var message := "Your arm is missing. Mara has marked four trails on your map. Follow the witnesses, or search the old kilns yourself."
+	var flourish := "Mara’s camp   ·   Survey %d" % chapter
+	var heading_size := 193
+	if has_resume:
+		message = "Your last survey is still open. Your supplies, training and field notes are packed for the return."
+		flourish = "Saved expedition   ·   Survey %d" % chapter
 	match screen:
 		Screen.VICTORY:
-			title = "Arm recovered"
-			rubric = "EXPEDITION COMPLETE"
-			copy = "The cable goes slack. You wrap the sleeve and feel your pulse settle.\n" + _stats()
-			title_size = 114
+			title = "Recovered" if chapter == 1 else "Survey filed"
+			caption = "The missing arm" if chapter == 1 else "Commission complete"
+			message = "Mara has another survey ready. Your training and supplies travel with you to the next district."
+			flourish = "Filed in camp   ·   Survey %d" % chapter
+			heading_size = 100
 		Screen.DEFEAT:
-			title = "Bled dry"
-			rubric = "EXPEDITION ENDED"
-			copy = "Your search ended in " + REGIONS[region] + ".\n" + _stats()
-			title_size = 131
-	if screen == Screen.VICTORY:
-		# Two short beats settle into a steady trace on the field record.
-		var beat := PackedVector2Array([Vector2(128, 259), Vector2(163, 259), Vector2(171, 254), Vector2(179, 263), Vector2(187, 237), Vector2(194, 273), Vector2(203, 259), Vector2(248, 259), Vector2(256, 254), Vector2(264, 262), Vector2(271, 243), Vector2(279, 268), Vector2(287, 259), Vector2(349, 259)])
-		var count := clampi(2 + floori(_recovery_time / 1.6 * (beat.size() - 2)), 2, beat.size())
-		draw_polyline(beat.slice(0, count), GREEN, 4)
+			title = "Back at camp"
+			caption = "Mara’s recovery note"
+			message = "Mara found you in %s. Your pack lies where you fell. Your chart and training record made it back to camp." % REGIONS[region]
+			flourish = "From the infirmary   ·   Survey %d" % chapter
+			heading_size = 94
+	_label(flourish, Vector2(164, 196), 32, FieldLedger.OXBLOOD, _pencil)
+	FieldLedger.rule(self, Vector2(163,224), Vector2(841,224))
+	_label(title, Vector2(149, 430), heading_size, FieldLedger.INK, _serif)
+	_label(caption, Vector2(165, 490), 47, FieldLedger.OXBLOOD, _pencil)
+	_paragraph(message, Vector2(165, 581), 668, 33, FieldLedger.INK, _book_body)
+	_label("Enter", Vector2(622, 757), 26, FieldLedger.PENCIL, _pencil)
+	if screen == Screen.VICTORY or (screen == Screen.TITLE and has_resume):
+		_label("R   Start a fresh expedition", FRESH_LINK.position + Vector2(3,40), 27, FieldLedger.INK, _book_body)
+	elif screen == Screen.TITLE:
+		_label("Field progress saves as you travel.", Vector2(245, 852), 26, FieldLedger.PENCIL, _pencil)
+	FieldLedger.rule(self, Vector2(244,891), Vector2(839,891))
+	if screen == Screen.TITLE:
+		_label("WASD  walk     E  inspect     M  map     J  journal", Vector2(245,942), 25, FieldLedger.INK, _book_body)
 	else:
-		draw_rect(Rect2(128, 259, 49, 5), RED)
-	_label(rubric, Vector2(128, 314), 25, GREEN, _mono)
-	_label(title, Vector2(122, 551) + Vector2(4, 5), title_size, Color("#6a3027"), _serif)
-	_label(title, Vector2(122, 551), title_size, PAPER, _serif)
-	_paragraph(copy, Vector2(131, 619), 695, 33, PAPER, _body)
-	_label("ENTER", Vector2(477, 792), 21, MUTE, _mono)
-	if screen != Screen.TITLE:
-		_label("Seed  %d" % seed_value, Vector2(129, 877), 21, MUTE, _mono)
-	_label("MOVEMENT", Vector2(128, 971), 20, GREEN, _mono)
-	_label("WASD / arrows   Shift run", Vector2(128, 1018), 25, PAPER, _mono)
-	_label("COMBAT", Vector2(564, 971), 20, GREEN, _mono)
-	_label("Stand still + click   Space dodge", Vector2(564, 1018), 25, PAPER, _mono)
-	_label("FIELD CONTROLS", Vector2(1270, 971), 20, GREEN, _mono)
-	_label("E  interact     J  journal", Vector2(1270, 1018), 27, PAPER, _mono)
+		_label(_stats(), Vector2(245,934), 25, FieldLedger.PENCIL, _book_body)
+		if screen == Screen.VICTORY:
+			_label("%d of 12 catalogue records filed" % catalogue.size(), Vector2(245,974), 24, FieldLedger.PENCIL, _pencil)
 
 
 func _draw_play() -> void:
-	var vital := _health_color()
-	_plate(Rect2(36, 34, 366, 135))
-	draw_rect(Rect2(36, 34, 5, 135), vital)
-	_label("CONDITION", Vector2(58, 67), 20, MUTE, _mono)
-	_label("%d / %d" % [ceili(hp), int(max_hp)], Vector2(243, 69), 27, PAPER, _mono)
-	var display := Rect2(57, 84, 184, 61)
-	draw_rect(display, Color("#17221d"))
-	for i: int in range(1, 8):
-		draw_line(display.position + Vector2(i * 23, 0), display.position + Vector2(i * 23, 61), Color("#29362d"), 1)
-	for i: int in range(1, 4):
-		draw_line(display.position + Vector2(0, i * 15), display.position + Vector2(184, i * 15), Color("#29362d"), 1)
-	_ecg(display, vital)
-	_label(_condition(), Vector2(252, 114), 25, vital, _mono)
-	draw_rect(Rect2(252, 129, 128, 6), OLIVE)
-	draw_rect(Rect2(252, 129, 128 * clampf(hp / max_hp, 0, 1), 6), vital)
-	if not status.is_empty():
-		_tag(status, Vector2(36, 182), GREEN)
-	_plate(Rect2(1358, 34, 526, 99))
-	draw_rect(Rect2(1381, 53, 6, 20), REGION_INKS[region])
-	_label(REGIONS[region].to_upper(), Vector2(1399, 70), 22, MUTE, _mono)
-	_label(mission, Vector2(1381, 111), 28, PAPER, _body)
-	_plate(Rect2(36, 985, 249, 57))
-	_keycap("J", Vector2(53, 998))
-	_label("Field journal", Vector2(101, 1022), 22, PAPER, _mono)
-	if _message_time > 0:
-		_tag(_message, Vector2(36, 909), PAPER)
-	if not field_sign.is_empty():
-		var width := _body.get_string_size(field_sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x + 56
-		var box := Rect2(roundf((BASE.x - width) * 0.5), 737 if not prompt.is_empty() else 805, width, 54)
-		_plate(box)
-		draw_rect(Rect2(box.position, Vector2(6, box.size.y)), AMBER)
-		_label(field_sign, box.position + Vector2(24, 36), 25, PAPER, _body)
-	if not prompt.is_empty():
-		var line := prompt.trim_prefix("E   ·   ")
-		var interactive := line != prompt
-		var w := _body.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + (90.0 if interactive else 44.0)
-		# Keep the shelter prompt clear of the survivor and the kiln crossing.
-		var anchor := Vector2(36, 264) if sheltered else Vector2(roundf((BASE.x - w) * 0.5), 805)
-		_plate(Rect2(anchor, Vector2(w, 62)))
-		if interactive:
-			_keycap("E", anchor + Vector2(14, 15))
-		_label(line, anchor + Vector2(64.0 if interactive else 22.0, 41), 27, PAPER, _body)
-	if damage_flash > 0:
-		draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.67, 0.14, 0.11, damage_flash * 0.14))
+	_field.condition(self, _serif, _body, hp, max_hp, _stamina, _stamina_max, _level, _xp, _xp_needed, damage_flash)
+	_field.course(self, _serif, _body, REGIONS[region], chapter, mission, _chart.pin_bearing())
+	_field.field_notes(self, _serif, _body, status, _points, _message, _message_time, sheltered)
+	if damage_flash > 0.0:
+		_wash(Rect2(0, 0, 315, BASE.y), Color(0.48, 0.12, 0.06, damage_flash * 0.36), Color.TRANSPARENT)
+		_wash(Rect2(BASE.x - 315, 0, 315, BASE.y), Color.TRANSPARENT, Color(0.48, 0.12, 0.06, damage_flash * 0.36))
 
 
-func _ecg(area: Rect2, color: Color) -> void:
-	var line := PackedVector2Array()
-	var period := 107.0 if hp > max_hp * 0.35 else 79.0
-	for x: int in range(0, int(area.size.x) + 1, 2):
-		var p := fposmod(x - elapsed * 42.0, period) / period
-		var wave := _spike(p, 0.15, 0.055) * 2.8 - _spike(p, 0.37, 0.045) * 5.0
-		wave += _spike(p, 0.43, 0.053) * 22.0 - _spike(p, 0.50, 0.052) * 11.0 + _spike(p, 0.74, 0.092) * 6.0
-		line.append(area.position + Vector2(x, area.size.y * 0.54 - wave))
-	draw_polyline(line, Color(color, 0.2), 5, true)
-	draw_polyline(line, color, 2, true)
+func _card_rect(index: int) -> Rect2:
+	var reveal := clampf((_training_age - index * 0.045) / 0.30, 0.0, 1.0)
+	var lift := -9.0 if _upgrade_focus == index else 0.0
+	return Rect2(141 + index * 414, 291 + lift + (78.0 + index * 8) * pow(1.0-reveal, 2.5), 385, 535)
 
 
-func _spike(phase: float, center: float, radius: float) -> float:
-	return maxf(0, 1.0 - absf(phase - center) / radius)
+func _select_upgrade(index: int) -> void:
+	var before := _ranks[index]
+	upgrade_chosen.emit(index)
+	if _ranks[index] > before:
+		_stamp_age = 0.0
+		_stamp_pick = index
+		_stamp_rank = _ranks[index]
 
 
-func _health_color() -> Color:
-	return GREEN if hp > max_hp * 0.55 else AMBER if hp > max_hp * 0.25 else ALERT
+func _draw_upgrades() -> void:
+	FieldLedger.book(self)
+	_label("Level %d · Survey %d" % [_level,chapter], Vector2(151,149), 28, FieldLedger.OXBLOOD, _pencil)
+	_label("Field training", Vector2(143,240), 83, FieldLedger.INK, _serif)
+	FieldLedger.slip(self, Rect2(1330,122,436,93))
+	_label("%d training point%s to spend" % [_points,"s" if _points != 1 else ""], Vector2(1354,178), 29, FieldLedger.INK, _book_body)
+	FieldLedger.tack(self, Vector2(1740,140))
+	var explanations := [
+		"Carry a larger blood reserve. Current health stays the same.",
+		"Each blood shot hits harder. The gain uses base damage.",
+		"Shorten the wait between shots. Firing still costs 1 HP.",
+		"Cover more ground with each step. The gain uses base speed.",
+	]
+	for i: int in 4:
+		var card := _card_rect(i)
+		var top := card.position
+		var focused := i == _upgrade_focus
+		FieldLedger.slip(self, card, Color("#eadcc0"))
+		if focused:
+			draw_rect(card.grow(-5), FieldLedger.OXBLOOD, false, 2.7)
+		var corner := top + Vector2(38,40)
+		if focused:
+			draw_arc(corner+Vector2(0,-5),20,0.12,TAU-0.18,30,FieldLedger.OXBLOOD,2.4,true)
+		_label(str(i+1), corner + Vector2(-7,4), 25, FieldLedger.OXBLOOD, _book_body)
+		_label("Rank %d" % _ranks[i], top + Vector2(266,49), 23, FieldLedger.PENCIL, _pencil)
+		var cell := FieldLedger.PLATES.get_size() * 0.5
+		var source := Rect2(Vector2(i % 2, floori(i / 2.0)) * cell, cell)
+		draw_texture_rect_region(FieldLedger.PLATES, Rect2(top + Vector2(75, 63), Vector2(236, 236)), source, Color(1.0, 0.97, 0.91))
+		FieldLedger.rule(self, top+Vector2(25,317), top+Vector2(361,317))
+		_label(ADVANCES[i], top+Vector2(23,365), 38, FieldLedger.INK, _serif)
+		_label(GAINS[i], top+Vector2(24,414), 40, FieldLedger.OXBLOOD, _book_body)
+		_paragraph(explanations[i], top+Vector2(24,453),338,24,FieldLedger.INK,_book_body)
+	FieldLedger.slip(self,Rect2(139,865,1631,76))
+	_label("1–4   Choose     ·     ←  →   Browse     ·     Enter   Confirm", Vector2(164,915), 25, FieldLedger.PENCIL, _book_body)
+	_label("Esc   Keep the point", BANK_POINT.position + Vector2(8,46), 25, FieldLedger.INK, _pencil)
 
 
-func _condition() -> String:
-	return "Stable" if hp > max_hp * 0.55 else "Weak" if hp > max_hp * 0.25 else "Critical"
+func _draw_training_stamp() -> void:
+	var land := clampf(_stamp_age / 0.19, 0, 1)
+	var fade := clampf((1.15 - _stamp_age) / 0.21, 0, 1)
+	var bounce := sin(land * PI) * (1.0 - land)
+	var center := Vector2(960, 203)
+	if screen == Screen.UPGRADE:
+		center = _card_rect(_stamp_pick).get_center()
+	_menu_transform(center + Vector2.UP * (45.0 * (1.0 - land)), deg_to_rad(-4.5-6.0*(1.0-land)), 1.0 + (1.0 - land)*0.45 - 0.08*bounce)
+	var card := Rect2(-213,-63,426,126)
+	draw_rect(Rect2(card.position+Vector2(4,5),card.size), Color(0.13,0.12,0.08,0.33*fade))
+	draw_rect(card, Color(FieldLedger.CREAM,fade))
+	draw_rect(card.grow(-6),Color(FieldLedger.OXBLOOD,fade),false,3)
+	draw_rect(card.grow(-12),Color(FieldLedger.OXBLOOD,0.7*fade),false,1)
+	var ink := Color(FieldLedger.OXBLOOD,fade)
+	draw_arc(Vector2(-154,-1),26,0.11,TAU-0.24,32,ink,3.8,true)
+	draw_polyline(PackedVector2Array([Vector2(-168,-2),Vector2(-156,12),Vector2(-136,-17)]),ink,4,true)
+	_label(ADVANCES[_stamp_pick],Vector2(-105,-3),33,ink,_serif)
+	_label("Rank %d   ·   %s" % [_stamp_rank, GAINS[_stamp_pick]],Vector2(-105,35),23,ink,_pencil)
+	_menu_transform()
 
 
 func _stone_record() -> String:
@@ -343,97 +547,85 @@ func _stone_record() -> String:
 
 
 func _draw_journal() -> void:
-	draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.023, 0.035, 0.034, 0.79))
-	var page := Rect2(112, 80, 1696, 916)
-	draw_rect(Rect2(127, 97, page.size.x, page.size.y), Color(0, 0, 0, 0.55))
-	draw_rect(page, STOCK)
-	draw_texture_rect(_paper_grain, page, true)
-	draw_rect(Rect2(112, 80, 18, 916), Color("#6b6c5b"))
-	draw_rect(Rect2(140, 80, 7, 916), Color("#a6a391"))
-	draw_rect(Rect2(1115, 80, 693, 916), Color("#222b26"))
-	draw_rect(Rect2(1105, 80, 10, 916), Color("#868674"))
-	draw_colored_polygon(PackedVector2Array([Vector2(986, 80), Vector2(1027, 80), Vector2(1027, 169), Vector2(1007, 157), Vector2(986, 169)]), RED)
-	for hole_y: float in [196.0, 539.0, 881.0]:
-		draw_circle(Vector2(155, hole_y + 1), 6.5, Color("#efead5"), true, -1.0, true)
-		draw_circle(Vector2(155, hole_y), 5.0, Color("#596052"), true, -1.0, true)
-	_label("EXPEDITION RECORD", Vector2(194, 167), 23, OLIVE, _mono)
-	_label("Field journal", Vector2(188, 274), 82, INK, _serif)
-	draw_line(Vector2(194, 309), Vector2(1039, 309), OLIVE, 2)
-	_label("PURPOSE", Vector2(194, 354), 21, OLIVE, _mono)
-	_label(mission, Vector2(193, 402), 35, INK, _serif)
-	_label("OBSERVATIONS", Vector2(194, 466), 22, OLIVE, _mono)
-	draw_line(Vector2(194, 923), Vector2(1039, 923), OLIVE, 1)
-	if stones > 0:
-		_label(_stone_record(), Vector2(194, 961), 23, OLIVE, _mono)
+	FieldLedger.book(self)
+	_label("Survey %d · Mara’s expedition ledger" % chapter,Vector2(171,157),28,FieldLedger.OXBLOOD,_pencil)
+	_label("Field journal",Vector2(164,246),75,FieldLedger.INK,_serif)
+	FieldLedger.rule(self,Vector2(170,268),Vector2(875,268))
+	_label("Our commission",Vector2(172,318),25,FieldLedger.PENCIL,_pencil)
+	_label(mission,Vector2(170,363),34,FieldLedger.INK,_serif)
+	_label("Observations",Vector2(172,406),25,FieldLedger.OXBLOOD,_pencil)
 	if _notes.get_v_scroll_bar().visible:
-		_label("↑ / ↓   Scroll notes", Vector2(738, 961), 21, OLIVE, _mono)
-	_label("TERRAIN UNDERFOOT", Vector2(1185, 167), 23, GREEN, _mono)
-	_label(REGIONS[region], Vector2(1182, 245), 53, PAPER, _serif)
-	_paragraph(FIELD_NOTES[region], Vector2(1185, 293), 555, 25, PAPER, _body)
-	_label("GROUND COVERED", Vector2(1185, 397), 22, MUTE, _mono)
-	var seen := 0
-	for index: int in REGIONS.size():
-		if visited_regions & (1 << index):
-			var at := Vector2(1185 + (seen % 2) * 280, 442 + floori(seen / 2.0) * 41)
-			draw_rect(Rect2(at + Vector2(0, -17), Vector2(11, 17)), REGION_INKS[index])
-			_label(REGIONS[index], at + Vector2(23, 0), 24, PAPER, _body)
-			seen += 1
-	_label("FIELD CONTROLS", Vector2(1185, 587), 22, MUTE, _mono)
-	_label("WASD / arrows   Shift   Run on land", Vector2(1185, 635), 24, PAPER, _mono)
-	_label("Stop + click   Fire    Space   Dodge", Vector2(1185, 677), 24, PAPER, _mono)
-	_label("E   Inspect       1–5   Select", Vector2(1185, 719), 25, PAPER, _mono)
-	_label("F   Use       G   Drop     Q   Toss", Vector2(1185, 761), 25, PAPER, _mono)
-	_label("Seed   %d" % seed_value, Vector2(1185, 819), 20, MUTE, _mono)
-	_label("J / ESC", Vector2(1530, 908), 22, MUTE, _mono)
+		_label("↑ ↓  Turn notes",Vector2(711,404),20,FieldLedger.PENCIL,_book_body)
+	FieldLedger.rule(self,Vector2(171,679),Vector2(875,679))
+	_label("Field controls",Vector2(171,720),25,FieldLedger.OXBLOOD,_pencil)
+	_label("WASD   Walk      Shift   Run      Space   Dodge",Vector2(173,760),25,FieldLedger.INK,_book_body)
+	_label("Stand still + click   Shoot       E   Inspect",Vector2(173,795),25,FieldLedger.INK,_book_body)
+	_label("1–5   Select      F   Use      G   Drop      Q   Throw",Vector2(235,830),25,FieldLedger.INK,_book_body)
+	_label("M   Open field map",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,_pencil)
+	FieldLedger.slip(self,Rect2(1019,153,731,784))
+	FieldLedger.tack(self,Vector2(1045,174))
+	FieldLedger.tack(self,Vector2(1724,175))
+	_label("Terrain note",Vector2(1063,222),25,FieldLedger.OXBLOOD,_pencil)
+	_label(REGIONS[region],Vector2(1060,280),46,FieldLedger.INK,_serif)
+	_paragraph(FIELD_NOTES[region],Vector2(1064,321),637,26,FieldLedger.INK,_book_body)
+	_draw_catalogue()
+
+
+func _draw_catalogue() -> void:
+	FieldLedger.rule(self,Vector2(1064,396),Vector2(1710,396))
+	_label("Field catalogue",Vector2(1060,460),47,FieldLedger.INK,_serif)
+	_label("%d of 12" % catalogue.size(),Vector2(1567,456),26,FieldLedger.OXBLOOD,_pencil)
+	_label("Inspect the centre of a den, village or ruin.",Vector2(1063,500),24,FieldLedger.PENCIL,_book_body)
+	var columns := [1334.0,1486.0,1638.0]
+	for category: int in 3:
+		var name_text: String = ["Den","Village","Ruin"][category]
+		var width := _pencil.get_string_size(name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+		_label(name_text,Vector2(columns[category]-width/2.0,549),22,FieldLedger.PENCIL,_pencil)
+	for district: int in range(1,REGIONS.size()):
+		var y := 591.0 + (district-1) * 45.0
+		FieldLedger.rule(self,Vector2(1063,y-28),Vector2(1708,y-28),Color("#8d704566"))
+		_label(REGIONS[district],Vector2(1064,y+2),25,FieldLedger.INK,_book_body)
+		for category: int in 3:
+			var mark := Vector2(columns[category],y-6)
+			if catalogue.has(Vector2i(district,category)):
+				draw_arc(mark,13.0,-0.15,TAU-0.35,24,FieldLedger.OXBLOOD,1.8,true)
+				draw_polyline(PackedVector2Array([mark+Vector2(-7,0),mark+Vector2(-1,6),mark+Vector2(11,-11)]),FieldLedger.OXBLOOD,3.8,true)
+			else:
+				draw_line(mark-Vector2(8,0),mark+Vector2(8,0),FieldLedger.EDGE,1.6,true)
+	FieldLedger.rule(self,Vector2(1064,755),Vector2(1710,755))
+	_label("Survey rewards",Vector2(1064,794),24,FieldLedger.OXBLOOD,_pencil)
+	_label("3 records    Vampire Teeth at camp",Vector2(1065,831),23,FieldLedger.OXBLOOD if catalogue.size() >= 3 else FieldLedger.INK,_book_body)
+	_label("6 records    Sickle Cell at camp",Vector2(1065,862),23,FieldLedger.OXBLOOD if catalogue.size() >= 6 else FieldLedger.INK,_book_body)
+	_label("12 records   Full health on each new survey",Vector2(1065,893),23,FieldLedger.OXBLOOD if catalogue.size() >= 12 else FieldLedger.INK,_book_body)
 
 
 func _draw_dialogue() -> void:
-	draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.035, 0.05, 0.041, 0.34))
-	draw_rect(Rect2(104, 626, 1712, 324), Color(0, 0, 0, 0.48))
-	draw_rect(Rect2(96, 616, 1712, 324), STOCK)
-	draw_texture_rect(_paper_grain, Rect2(96, 616, 1712, 324), true)
-	draw_rect(Rect2(96, 616, 28, 324), Color("#6a705e"))
-	draw_rect(Rect2(124, 616, 6, 324), Color("#a4a48d"))
-	draw_line(Vector2(175, 686), Vector2(1742, 686), OLIVE, 1.5)
-	var left := 175.0
+	draw_rect(Rect2(Vector2.ZERO,BASE), Color("#1e241d66"))
+	FieldLedger.slip(self,Rect2(110,612,1700,344),Color("#edddbe"))
+	var left := 171.0
 	if _portrait != null:
-		var image_rect := Rect2(159, 642, 264, 264)
-		draw_rect(image_rect.grow(5), INK)
+		var frame := Rect2(149,650,254,254)
+		draw_rect(frame.grow(6),FieldLedger.PENCIL)
 		var original := _portrait.get_size()
-		var edge := minf(original.x, original.y)
-		var crop := Rect2((original - Vector2.ONE * edge) / 2.0, Vector2.ONE * edge)
-		draw_texture_rect_region(_portrait, image_rect, crop)
-		left = 465.0
-	_label(_speaker.to_upper(), Vector2(left, 662), 28, INK, _mono)
-	var width := 1380.0 - left
-	var font_size := 33
-	while font_size > 23 and _body.get_multiline_string_size(_lines, HORIZONTAL_ALIGNMENT_LEFT, width, font_size).y > 203:
+		var edge := minf(original.x,original.y)
+		draw_texture_rect_region(_portrait, frame, Rect2((original-Vector2.ONE*edge)*0.5,Vector2.ONE*edge))
+		FieldLedger.tack(self,frame.position+Vector2(13,11))
+		left = 452
+	_label(_speaker,Vector2(left,699),48,FieldLedger.INK,_serif)
+	FieldLedger.rule(self,Vector2(left,725),Vector2(1343,725))
+	var width := 1335.0-left
+	var font_size := 32
+	while font_size > 22 and _book_body.get_multiline_string_size(_lines,HORIZONTAL_ALIGNMENT_LEFT,width,font_size).y > 167:
 		font_size -= 1
-	_paragraph(_lines, Vector2(left, 741), width, font_size, INK, _body)
-	_label("E / ENTER", Vector2(1470, 794), 21, OLIVE, _mono)
+	_paragraph(_lines,Vector2(left,770),width,font_size,FieldLedger.INK,_book_body)
+	_label("E or Enter",Vector2(1461,825),25,FieldLedger.PENCIL,_pencil)
+	FieldLedger.tack(self,Vector2(1776,642))
 
 
 func _stats() -> String:
 	var seconds := floori(elapsed)
 	var stats := "%d:%02d elapsed   ·   %d foes defeated" % [floori(seconds / 60.0), seconds % 60, kills]
 	return stats + "   ·   " + _stone_record() if stones > 0 else stats
-
-
-func _plate(rect: Rect2) -> void:
-	draw_rect(Rect2(rect.position + Vector2(3, 4), rect.size), Color(0, 0, 0, 0.28))
-	draw_rect(rect, PANEL)
-	draw_rect(rect, RIM, false, 1.4)
-
-
-func _keycap(key: String, at: Vector2) -> void:
-	draw_rect(Rect2(at, Vector2(31, 31)), GREEN)
-	_label(key, at + Vector2(9, 23), 22, INK, _mono)
-
-
-func _tag(words: String, at: Vector2, tint: Color) -> void:
-	var width := _body.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x + 38.0
-	_plate(Rect2(at, Vector2(width, 46)))
-	_label(words, at + Vector2(19, 31), 23, tint, _body)
 
 
 func _wash(rect: Rect2, left: Color, right: Color) -> void:

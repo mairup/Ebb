@@ -12,7 +12,7 @@ func _initialize() -> void:
 	var room_count := 0
 	for index: int in 200:
 		var seed_value := (index - 101) * 51749
-		var generator := ChunkGenerator.new(WorldSeed.new(seed_value))
+		var generator := ChunkGenerator.original_survey(WorldSeed.new(seed_value))
 		var previous := ExpeditionRoute.SPAWN
 		var signature := PackedVector2Array()
 		for room: EncounterRoom in generator.rooms:
@@ -48,7 +48,7 @@ func _initialize() -> void:
 		approaches[kiln.approach_name] = approaches.get(kiln.approach_name, 0) + 1
 		layout_hashes[hash(signature)] = true
 		if index % 20 == 0:
-			var replay := ChunkGenerator.new(WorldSeed.new(seed_value))
+			var replay := ChunkGenerator.original_survey(WorldSeed.new(seed_value))
 			for i: int in generator.rooms.size():
 				_check(replay.rooms[i].safe_path == generator.rooms[i].safe_path and replay.rooms[i].short_path == generator.rooms[i].short_path, "same seed changes geometry", seed_value)
 	_check(approaches.size() == 3 and directions.size() == 2 and layout_hashes.size() == 200, "seeds must vary landmark, siding and site", 0)

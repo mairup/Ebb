@@ -2,7 +2,7 @@ class_name TrailLandmark
 extends Node2D
 
 ## World-space waystones and the two travelers who tend the trail.
-enum Kind { STONE, REMAINS, GUIDE, MEDIC, CACHE, FIELD_CASE, RECEIVER }
+enum Kind { STONE, REMAINS, GUIDE, MEDIC, CACHE, FIELD_CASE, RECEIVER, CUFF }
 
 const INK := Color("#202b2b")
 const STONE := Color("#697473")
@@ -35,6 +35,9 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if kind == Kind.REMAINS:
 		_draw_kiln()
+		return
+	if kind == Kind.CUFF:
+		_draw_cuff()
 		return
 	if kind == Kind.RECEIVER:
 		_draw_receiver()
@@ -74,6 +77,10 @@ func _draw() -> void:
 ## The iron hook holds the torn cuff within reach of the final interaction.
 func _draw_kiln() -> void:
 	draw_texture_rect_region(FIELD_EQUIPMENT, Rect2(-215, -205, 250, 225), Rect2(384, 0, 128, 128))
+	_draw_cuff()
+
+
+func _draw_cuff() -> void:
 	var cloth := PackedVector2Array([Vector2(12, -55), Vector2(25, -57), Vector2(30, -50), Vector2(23, -38), Vector2(14, -25), Vector2(7, -18), Vector2(-2, -22), Vector2(6, -34)])
 	draw_colored_polygon(cloth, Color("#583d35"))
 	draw_colored_polygon(PackedVector2Array([Vector2(13, -54), Vector2(25, -54), Vector2(26, -48), Vector2(19, -38), Vector2(8, -24), Vector2(1, -24), Vector2(10, -38)]), Color("#b07e5d"))

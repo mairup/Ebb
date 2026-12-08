@@ -112,7 +112,7 @@ func _check_kilns(world: Node2D, player: ExpeditionPlayer, camera: Camera2D) -> 
 	camera.position_smoothing_enabled = true
 	for seed_value: int in [0, 2, 3, 6, 12, 14]:
 		var seed_data := WorldSeed.new(seed_value)
-		var kiln: EncounterRoom = ChunkGenerator.new(seed_data).rooms.back()
+		var kiln: EncounterRoom = ChunkGenerator.original_survey(seed_data).rooms.back()
 		approaches[kiln.approach_name] = true
 		sides[kiln.safe_side] = true
 		var atmosphere := TrailAtmosphere.new()

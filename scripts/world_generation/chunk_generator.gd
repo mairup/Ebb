@@ -10,6 +10,7 @@ var world_seed: WorldSeed
 var config: WorldGenConfig
 var chunk_size: int
 var fill_biome: BiomeData.Biome
+var atlas: SurveyAtlas
 var rooms: Array[EncounterRoom] = []
 var _room_terrain: Dictionary[Vector2i, BiomeData.Biome] = {}
 
@@ -26,7 +27,8 @@ func _init(
 	p_world_seed: WorldSeed,
 	p_chunk_size: int = DEFAULT_CHUNK_SIZE,
 	p_fill_biome: BiomeData.Biome = BiomeData.Biome.GRASS,
-	p_config: WorldGenConfig = null
+	p_config: WorldGenConfig = null,
+	open_districts: bool = true
 ) -> void:
 	if p_world_seed == null:
 		push_error("ChunkGenerator requires a WorldSeed; using fallback seed 0.")
@@ -60,7 +62,19 @@ func _init(
 	_habitat.seed = world_seed.noise_seed("habitat")
 	_habitat.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_habitat.frequency = 0.095
-	_layout_rooms()
+	if open_districts:
+		atlas = SurveyAtlas.new(world_seed)
+	else:
+		_layout_rooms()
+
+
+## Reconstructs the original linear survey for its geography and encounter-room checks.
+static func original_survey(seed_data: WorldSeed) -> ChunkGenerator:
+	return ChunkGenerator.new(seed_data, DEFAULT_CHUNK_SIZE, BiomeData.Biome.GRASS, null, false)
+
+
+func region_at(at: Vector2) -> int:
+	return atlas.region_at(at) if atlas != null else ExpeditionRoute.region_at(at, world_seed.master_seed)
 
 
 func _layout_rooms() -> void:
@@ -316,7 +330,7 @@ func _deep_radius(y: float, sector: int) -> float:
 ## Current follows the local channel tangent. Ponds outside the riverbed have no drift.
 func river_current(at: Vector2) -> Vector2:
 	var sector := _river_sector(at.x)
-	if ExpeditionRoute.region_at(at, world_seed.master_seed) == 4:
+	if region_at(at) == 4:
 		return Vector2.ZERO
 	var center := river_center_x(at.y, sector)
 	if absf(at.x - center) > _deep_radius(at.y, sector) + 84.0:
@@ -327,9 +341,33 @@ func river_current(at: Vector2) -> Vector2:
 ## Carves a dry winding trail into the streamed terrain. Each sector has a different
 ## geological formation along its approach, with noise breaking up its edges.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
+	if atlas != null:
+		return _sample_district(tile_coord)
 	if _room_terrain.has(tile_coord):
 		return _room_terrain[tile_coord]
 	return _sample_landscape(tile_coord)
+
+
+## The four arms share a continuous water table. Only their surveyed crossings become fords.
+func _sample_district(tile: Vector2i) -> BiomeData.Biome:
+	var at := (Vector2(tile) + Vector2.ONE * 0.5) * ExpeditionRoute.TILE_SIZE
+	var region := atlas.region_at(at)
+	if atlas.is_clearing(tile):
+		return BiomeData.TRAILS[region]
+	var surveyed := atlas.has_trail(tile)
+	if region != 4:
+		var sector := _river_sector(at.x)
+		var bank := absf(at.x - river_center_x(at.y, sector)) - _deep_radius(at.y, sector)
+		if bank < 80.0:
+			if surveyed:
+				return BiomeData.Biome.RIVER_FORD
+			return BiomeData.Biome.WATER if bank < 0.0 else BiomeData.Biome.SHALLOW_WATER
+		if bank < 148.0 and not surveyed:
+			return BiomeData.Biome.RIVER_BANK
+	if surveyed:
+		return BiomeData.TRAILS[region]
+	var offset := at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed)
+	return _natural_ground(tile, at, region, offset, true)
 
 
 func _sample_landscape(tile_coord: Vector2i) -> BiomeData.Biome:
@@ -353,9 +391,13 @@ func _sample_landscape(tile_coord: Vector2i) -> BiomeData.Biome:
 			return BiomeData.Biome.RIVER_BANK
 	if distance < width or on_side_track:
 		return BiomeData.TRAILS[region]
+	return _natural_ground(tile_coord, at, region, offset, distance > maxf(210.0, width + 35.0))
+
+
+func _natural_ground(tile_coord: Vector2i, at: Vector2, region: int, offset: float, may_flood: bool) -> BiomeData.Biome:
 	var habitat: float = habitat_at(tile_coord)
 	var phase: float = float(hash(world_seed.master_seed ^ 9751) % 65536) * TAU / 65536.0
-	var lake: bool = distance > maxf(210.0, width + 35.0) and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold
+	var lake: bool = may_flood and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold
 	match region:
 		0:
 			if lake:

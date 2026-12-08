@@ -1,269 +1,515 @@
 extends Node2D
 
-## Evidence along the survey line is optional. Only recovering the arm ends the search.
-const STONE_NAMES := ["Reed Waystone", "Frost Waystone", "Flint Waystone"]
-const INTERACT_RANGE := 164.0
-const ENCOUNTERS := [
-	[0, 0.37, 100, &"wolf"], [0, 0.48, -220, &"spider"],
-	[1, 0.04, 240, &"marsh_flower"], [1, 0.35, -185, &"marsh_flower"],
-	[2, -0.22, -90, &"ice_spirit"], [2, 0.16, -220, &"arctic_spider"],
-	[2, 0.39, 200, &"arctic_wolf"], [3, -0.32, 90, &"rock_beetle"],
-	[3, 0.12, -180, &"rocky_spider"], [3, 0.36, 180, &"rocky_wolf"],
-	[4, -0.32, 235, &"lava_spirit"],
-]
-const SUPPLIES := [
-	[0, 0.12, -20, &"salted_jerky"], [0, 0.24, 28, &"soda_can"],
-	[0, 0.46, 15, &"fresh_meat"], [1, -0.28, 54, &"carrot"],
-	[1, 0.08, -48, &"fresh_meat"], [1, 0.30, 65, &"frozen_berry"],
-	[2, -0.31, 56, &"red_button"], [2, 0.19, 21, &"salted_jerky"],
-	[2, 0.46, -44, &"fresh_meat"], [3, -0.17, 44, &"soda_can"],
-	[3, 0.17, 48, &"fresh_meat"], [3, 0.42, 32, &"red_button"],
-	[3, 0.41, -48, &"dragon_fruit"], [4, -0.28, -12, &"fresh_meat"], [4, -0.22, 65, &"dragon_fruit"], [4, -0.14, 56, &"soda_can"],
-]
-
+## Each survey sheet is playable on foot from any bearing. The field log survives a change of sheet.
+const SAVE_INTERVAL := 12.0
+const DISCOVERY_RADIUS := 350.0
+const REACH := 96.0
+const TRANSFER := &"ebb_next_sheet"
 @onready var player: ExpeditionPlayer = $Player
 @onready var world: WorldStreamer = $WorldStreamer
 @onready var hotbar: CanvasItem = $"User interface/InventoryScreen"
-var combat := ExpeditionCombat.new()
 var hud := ExpeditionHUD.new()
+var combat := ExpeditionCombat.new()
+var groups := SurveyGroups.new()
+var underground := SurveyUnderground.new()
 var sound := TrailAudio.new()
 var atmosphere := TrailAtmosphere.new()
-var field := ExpeditionField.new()
-var _kiln: EncounterRoom
-var _stones: Array[TrailLandmark] = []
-var _caches: Array[TrailLandmark] = []
-var _guide: TrailLandmark
-var _medic: TrailLandmark
-var _remains: TrailLandmark
-var _case: TrailLandmark
-var _receiver: TrailLandmark
-var _shelters: Dictionary[Vector2i, SurveyShelter] = {}
-var _remaining_provisions: Dictionary[Vector2i, int] = {}
-var _progress: int = 0
-var _medic_supplied: bool = false
-var _kills: int = 0
-var _time: float = 0.0
-var _last_hp: float = 100.0
-var _encounter_rng: RandomNumberGenerator
-var _loot_rng: RandomNumberGenerator
+var assignment := SurveyAssignment.new()
+var atlas: SurveyAtlas
+var discovered: Dictionary = {}
+var rumors: Dictionary = {}
+var catalogue: Dictionary = {}
+var stock_used: Dictionary = {}
+var _taken_stock: Dictionary = {}
+var _browsing_locker := -1
+var _shelf := -1
+var posts: Dictionary[int, SurveyPost] = {}
+var pin := -1
+var chapter := 1
+var _root_seed: int
+var _initial: Dictionary = {}
+var _clues: Dictionary = {}
+var _donations: Dictionary = {}
+var _kills := 0
+var _time := 0.0
+var _last_hp := 100.0
+var _group_time := 0.0
+var _save_time := 0.0
+var _active := false
+var _ephemeral := false
+var _auto_start := false
+var _offer_training := false
+var _site: SurveySite
+var _at_cache := false
+var _at_lab := false
+var _at_rope := false
+var _in_reach := false
+var _scout: TrailLandmark
+var _seed_arg := ""
+
+
+func _enter_tree() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if argument == "--ephemeral":
+			_ephemeral = true
+		if argument.begins_with("--seed="):
+			_seed_arg = argument.trim_prefix("--seed=")
+	var root := get_tree().root
+	if root.has_meta(TRANSFER):
+		_initial = root.get_meta(TRANSFER)
+		root.remove_meta(TRANSFER)
+		_auto_start = true
+	elif not _ephemeral:
+		_initial = FieldLog.read_slot()
+		if _seed_arg.is_valid_int() and _initial.get("root_seed", 0) != _seed_arg.to_int():
+			_initial = {}
+	if _initial.has("seed"):
+		get_node("WorldStreamer").set_meta("expedition_seed", int(_initial.seed))
 
 
 func _ready() -> void:
-	_encounter_rng = world.world_seed.make_rng("expedition_encounters")
-	_loot_rng = world.world_seed.make_rng("expedition_drops")
-	player.seed_consumables(world.seed_value)
-	hud.seed_value = world.seed_value
-	player.global_position = ExpeditionRoute.point(0, world.seed_value)
+	atlas = world.generator.atlas
+	chapter = _initial.get("chapter", 1)
+	_root_seed = _initial.get("root_seed", world.seed_value)
+	assignment.setup(atlas, world.world_seed, chapter, _initial.get("previous_job", -1))
+	assignment.restore(_initial.get("assignment", {}))
+	var below_site: int = _initial.get("delve_site", -1)
+	player.position = atlas.sites[below_site].position if below_site >= 0 and below_site < atlas.sites.size() else _initial.get("position", atlas.camp)
+	player.region = world.generator.region_at(player.position)
 	player.bind_terrain(world.sample_surface, world.current_at)
+	player.seed_consumables(world.seed_value)
+	if _initial.has("player"):
+		player.restore_progression(_initial.player)
+		player.set_chalk_mark(_initial.get("chalk", Vector2.INF))
+		_offer_training = player.upgrade_points > 0
 	add_child(combat)
 	combat.setup(player, world.sample_surface)
-	combat.encounters_awake = false
+	groups.setup(atlas, world.world_seed, combat, chapter)
+	groups.restore(_initial.get("groups", {}))
+	groups.guard_fell.connect(_guard_fell)
 	add_child(sound)
 	sound.follow(player)
 	add_child(atmosphere)
-	atmosphere.setup(player, $Player/Camera2D, world.world_seed)
+	atmosphere.setup(player, $Player / Camera2D, world.world_seed)
 	atmosphere.rock_landed.connect(combat.rock_landed)
+	if assignment.job == SurveyAssignment.Job.ARM:
+		var kiln := EncounterRoom.new()
+		kiln.exit = assignment.target.position
+		kiln.hazard = kiln.exit + Vector2(-125, -25)
+		kiln.shelter = kiln.exit + SurveyPost.COVER
+		kiln.bounds = Rect2(kiln.exit - Vector2(310, 305), Vector2(620, 610))
+		atmosphere.set_kiln(kiln)
+	discovered = _initial.get("discovered", {0: true})
+	catalogue = _initial.get("catalogue", {})
+	rumors = _initial.get("rumors", {})
+	for neighbor: int in atlas.sites[0].neighbors:
+		rumors[neighbor] = true
+	stock_used = _initial.get("stock", {})
+	_taken_stock = _initial.get("taken_stock", {})
+	_clues = _initial.get("clues", {})
+	_donations = _initial.get("donations", {})
+	pin = _initial.get("pin", -1)
+	_kills = _initial.get("kills", 0)
+	_time = _initial.get("time", 0.0)
+	_last_hp = player.hp
+	_build_posts()
+	underground.setup(self, world, player, combat, groups, atmosphere)
+	underground.floors = _initial.get("floors", {})
+	underground.restore_drops(_initial.get("drops", []))
 	$"User interface".add_child(hud)
+	hud.chapter = chapter
+	hud.salvage = chapter > 1
+	hud.seed_value = world.seed_value
+	hud.has_resume = _initial.has("player") and not _auto_start
+	hud.journal_notes = _initial.get("notes", PackedStringArray())
+	hud.visited_regions = _initial.get("regions", 1)
+	hud.bind_chart_ground(world.generator)
 	hud.action_requested.connect(_menu_action)
-	hud.pause_requested.connect(_toggle_pause)
+	hud.pause_requested.connect(_toggle_journal)
+	hud.interaction_requested.connect(interact)
+	hud.map_requested.connect(_toggle_map)
+	hud.site_pinned.connect(_pin_site)
+	hud.upgrades_requested.connect(_toggle_training)
+	hud.upgrade_chosen.connect(_choose_upgrade)
+	hud.continue_requested.connect(_continue_chart)
+	hud.fresh_requested.connect(_fresh_chart)
+	player.upgrade_available.connect(_training_earned)
 	player.shot_fired.connect(_shoot)
 	player.pulse_requested.connect(_pulse)
-	player.died.connect(_finish.bind(false))
 	player.notice.connect(hud.notify)
-	combat.enemy_defeated.connect(_enemy_down)
-	_populate()
-	world.chunk_loaded.connect(_load_shelter)
-	world.chunk_unloaded.connect(_unload_shelter)
-	for coord: Vector2i in world.get_loaded_chunks():
-		_load_shelter(coord)
+	player.died.connect(_finish.bind(false))
+	underground.relic_recovered.connect(_relic_recovered)
+	underground.guard_fell.connect(_cave_guard_fell)
+	underground.changed.connect(_space_changed)
+	if below_site >= 0 and below_site < atlas.sites.size():
+		underground.enter(atlas.sites[below_site], maxi(1, _initial.get("depth", 1)))
+		player.position = _initial.get("position", underground.floor_node.entry_position())
+		player.reset_physics_interpolation()
+		$Player / Camera2D.reset_smoothing()
 	_update_hud()
-	_set_screen(ExpeditionHUD.Screen.TITLE)
+	_screen(ExpeditionHUD.Screen.TITLE)
+	if _auto_start:
+		_menu_action()
 
 
-func _populate() -> void:
-	add_child(field)
-	field.setup(world)
-	_kiln = world.generator.rooms.back()
-	atmosphere.set_kiln(_kiln)
-	var survey_line := SurveyLine.new()
-	add_child(survey_line)
-	survey_line.setup(world.seed_value, world.generator.rooms)
-	_guide = _landmark(TrailLandmark.Kind.GUIDE, player.global_position + Vector2(-72, -45))
-	var report_x := world.generator.rooms[0].exit.x + 125.0
-	_case = _landmark(TrailLandmark.Kind.FIELD_CASE, Vector2(report_x, ExpeditionRoute.center_y(report_x, world.seed_value) + 32.0))
-	_receiver = _landmark(TrailLandmark.Kind.RECEIVER, _trail_position(1, -0.26, -40))
-	for stage: int in range(1, 4):
-		var stone := _landmark(TrailLandmark.Kind.STONE, ExpeditionRoute.point(stage, world.seed_value))
-		stone.number = stage
-		_stones.append(stone)
-	_medic = _landmark(TrailLandmark.Kind.MEDIC, _trail_position(2, -0.22, 50))
-	_remains = _landmark(TrailLandmark.Kind.REMAINS, _kiln.exit)
-	for room: EncounterRoom in world.generator.rooms:
-		var foe: StringName
-		match room.kind:
-			&"reed_ford": foe = &"wolf" if room == world.generator.rooms.front() else &"marsh_flower"
-			&"supply_hut": foe = &"dwarf_thief"
-			&"quarry_yard":
-				foe = &"rock_beetle"
-				# The abandoned trolley has a ward for the kiln. The beetle patrols it.
-				var cart := room.hazard.move_toward(room.exit, 82.0)
-				player.inventory.spawn_pickup(&"dragon_fruit", cart)
-			_: continue
-		combat.spawn_enemy(foe, room.guard_post - ExpeditionCombat.Enemy.FOOT_OFFSET, 255.0)
-	for entry: Array in ENCOUNTERS:
-		var at := _trail_position(entry[0], entry[1], entry[2])
-		at += Vector2(_encounter_rng.randf_range(-100, 100), _encounter_rng.randf_range(-65, 65))
-		if not _near_room(at, 600.0) and at.x < _kiln.entrance.x:
-			combat.spawn_enemy(entry[3], at)
-	for entry: Array in SUPPLIES:
-		var at := _trail_position(entry[0], entry[1], entry[2])
-		if not _near_room(at, 60.0) and at.x < _kiln.entrance.x:
-			player.inventory.spawn_pickup(entry[3], at)
-	_place_caches()
+func _build_posts() -> void:
+	for site: SurveySite in atlas.sites:
+		var post := SurveyPost.new()
+		post.configure(site, site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO)
+		if site.id == 0:
+			for next: int in site.neighbors:
+				post.bearings.append(site.position.direction_to(atlas.sites[next].position))
+		add_child(post)
+		posts[site.id] = post
+		_refresh_post(site)
+		if site == assignment.target and assignment.job == SurveyAssignment.Job.ARM:
+			var cuff := TrailLandmark.new()
+			cuff.kind = TrailLandmark.Kind.CUFF
+			cuff.position = Vector2(8, 6)
+			post.add_child(cuff)
+		if site.kind in [&"camp", &"refuge"]:
+			var keeper := TrailLandmark.new()
+			keeper.kind = TrailLandmark.Kind.GUIDE if site.id == 0 else TrailLandmark.Kind.MEDIC
+			keeper.position = Vector2(-30, 22)
+			post.add_child(keeper)
+		if site.kind in [&"refuge", &"camp", &"relay"]:
+			atmosphere.add_lamp(post, Vector2(-45, -35), 1.6, Color("#efc491"), 0.55)
+	_scout = TrailLandmark.new()
+	_scout.kind = TrailLandmark.Kind.MEDIC
+	_scout.modulate = Color("#d0b38b")
+	_scout.position = player.position + Vector2(-54, 0)
+	add_child(_scout)
+	_scout.visible = assignment.carrying and assignment.job == SurveyAssignment.Job.RESCUE
 
 
-func _near_room(at: Vector2, margin: float) -> bool:
-	for room: EncounterRoom in world.generator.rooms:
-		if room.bounds.grow(margin).has_point(at):
-			return true
-	return false
+func _refresh_post(site: SurveySite) -> void:
+	var post := posts[site.id]
+	post.stocked = stock_used.get(site.id, 0) < _stock(site).size()
+	post.searched = assignment.searched.has(site.id) or _clues.has(site.id)
+	post.sample_filed = _donations.has(site.id)
+	post.queue_redraw()
 
 
-func _place_caches() -> void:
-	var rng := world.world_seed.make_rng("field_caches")
-	for stage: int in [0, 3]:
-		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var at := _trail_position(stage, rng.randf_range(0.26, 0.38), side * rng.randf_range(295.0, 460.0))
-		# Try a short run of sites on both banks before falling back to a known trail station.
-		var station := ExpeditionRoute.point(stage, world.seed_value)
-		for step: int in 10:
-			if world.sample_surface(at) not in BiomeData.WET and world.sample_surface(at) != BiomeData.Biome.MOLTEN:
-				break
-			at = at.move_toward(station, 80.0)
-		if world.sample_surface(at) in BiomeData.WET or world.sample_surface(at) == BiomeData.Biome.MOLTEN:
-			at = station + Vector2(0, 100)
-		_caches.append(_landmark(TrailLandmark.Kind.CACHE, at))
-		if not _near_room(at, 300.0):
-			combat.spawn_enemy(&"dwarf_thief", at + Vector2(40, side * 155), 300.0)
-
-
-func _landmark(kind: TrailLandmark.Kind, at: Vector2) -> TrailLandmark:
-	var mark := TrailLandmark.new()
-	mark.kind = kind
-	mark.position = at
-	add_child(mark)
-	if kind in [TrailLandmark.Kind.GUIDE, TrailLandmark.Kind.MEDIC]:
-		mark.signal_lamp = atmosphere.add_lamp(mark, Vector2(32, -49), 1.65, Color("#ffd18b"), 0.54)
-	elif kind in [TrailLandmark.Kind.STONE, TrailLandmark.Kind.RECEIVER]:
-		mark.signal_lamp = atmosphere.add_lamp(mark, Vector2(0, -55), 2.4, Color("#e8bf83"), 0.62)
-		mark.signal_lamp.enabled = false
-	return mark
-
-
-func _trail_position(stage: int, fraction: float, side: float) -> Vector2:
-	var from := ExpeditionRoute.point(stage, world.seed_value)
-	var next_stage := stage + (1 if fraction >= 0 else -1)
-	var to := ExpeditionRoute.point(next_stage, world.seed_value)
-	var x := lerpf(from.x, to.x, absf(fraction))
-	return Vector2(x, ExpeditionRoute.center_y(x, world.seed_value) + side)
+func _stock(site: SurveySite) -> Array:
+	var region_item: Array[StringName] = [&"salted_jerky", &"carrot", &"frozen_berry", &"red_button", &"dragon_fruit"]
+	match site.kind:
+		&"camp":
+			var stores: Array[StringName] = [&"chalk", &"fresh_meat", &"salted_jerky"]
+			if catalogue.size() >= 3:
+				stores.append(&"vampire_teeth")
+			if catalogue.size() >= 6:
+				stores.append(&"sickle_cell")
+			return stores
+		&"refuge": return [&"fresh_meat", &"honeycomb", region_item[site.region]]
+		&"relay": return [&"salted_jerky", &"red_button", region_item[site.region]]
+		&"den":
+			var den_cache := [&"wild_berries", region_item[site.region], &"vampire_teeth" if site.risk > 1 else &"honeycomb"]
+			den_cache.append(&"ice_cube" if site.region in [1, 2] else &"cracked_mirror")
+			return den_cache
+		&"village":
+			var trade_goods := [&"garlic", &"garlic", &"spare_battery", &"fridge_magnet", &"spare_battery"]
+			return [&"gold_star", &"soda_can", &"fresh_meat", trade_goods[site.region]]
+		_:
+			var salvage := [&"fresh_meat", region_item[site.region]]
+			if site.region == 3:
+				salvage.append(&"blood_ring")
+			elif site.region == 4:
+				salvage.append(&"hemophilia")
+			return salvage
 
 
 func _physics_process(delta: float) -> void:
+	if not _active:
+		return
 	_time += delta
-	player.region = ExpeditionRoute.region_at(player.global_position, world.seed_value)
-	if not combat.encounters_awake and player.position.distance_to(ExpeditionRoute.SPAWN) > 225.0:
-		combat.encounters_awake = true
+	if underground.floor_node == null:
+		player.region = world.generator.region_at(player.position)
+		hud.visited_regions |= 1 << player.region
+		_group_time -= delta
+		if _group_time <= 0.0:
+			_group_time = 0.22
+			groups.update(player.position, player.level)
+		_find_site()
+		if _site != null and not discovered.has(_site.id):
+			discovered[_site.id] = true
+			for n: int in _site.neighbors:
+				rumors[n] = true
+			player.grant_xp(12)
+			hud.notify("Surveyed " + _site.title + "   +12 XP")
+			if pin == _site.id:
+				pin = -1
 	if _last_hp - player.hp >= 4.0:
 		hud.damage_flash = 1.0
 		sound.cue(&"hurt")
 	_last_hp = player.hp
+	if _scout.visible and _scout.position.distance_to(player.position) > 85.0:
+		_scout.position = _scout.position.move_toward(player.position, delta * 275.0)
 	_update_hud()
+	if _offer_training and hud.screen == ExpeditionHUD.Screen.PLAY:
+		_offer_training = false
+		_screen(ExpeditionHUD.Screen.UPGRADE)
+	_save_time += delta
+	if _save_time >= SAVE_INTERVAL:
+		_save_time = 0.0
+		_save()
+
+
+func _find_site() -> void:
+	_site = null
+	_at_cache = false
+	_at_lab = false
+	_at_rope = false
+	_in_reach = false
+	for site: SurveySite in atlas.sites:
+		var delta := player.position - site.position
+		if delta.length_squared() > DISCOVERY_RADIUS * DISCOVERY_RADIUS:
+			continue
+		_site = site
+		var stock_distance := delta.distance_to(SurveyPost.CACHE)
+		_at_cache = stock_distance <= 78.0 and stock_distance < delta.length()
+		_at_lab = site.kind in [&"camp", &"refuge"] and delta.distance_to(SurveyPost.LAB) <= 68.0
+		_at_rope = site.kind == &"den" and delta.distance_to(SurveyPost.ROPE) <= 48.0
+		_in_reach = _at_cache or _at_lab or _at_rope or delta.length() <= REACH
+		break
+	if not _at_cache or _site.id != _browsing_locker:
+		_browsing_locker = -1
+		_shelf = -1
 
 
 func _update_hud() -> void:
-	hud.hp = player.hp
-	hud.max_hp = player.max_hp
+	hud.catalogue = catalogue
 	hud.region = player.region
-	hud.visited_regions |= 1 << player.region
-	hud.stones = _progress
 	hud.elapsed = _time
 	hud.kills = _kills
 	hud.status = player.get_status_text()
-	hud.mission = "Find your missing arm"
-	hud.field_sign = field.arrival_hint(player.position)
-	var shelter := _local_shelter()
-	atmosphere.under_roof = shelter != null or field.is_sheltered(player.position)
+	hud.mission = assignment.purpose()
+	hud.set_vitals(player)
+	if underground.floor_node != null:
+		hud.set_chart(atlas, discovered, rumors, assignment.candidates, pin, underground.mouth.position, underground.surface_chalk)
+		hud.field_sign = "%s   ·   Cave floor %d" % [underground.mouth.title, underground.floor_node.depth]
+		hud.prompt = underground.floor_node.prompt()
+		hud.sheltered = true
+		return
+	hud.set_chart(atlas, discovered, rumors, assignment.candidates, pin, player.position, player.chalk_mark)
+	atmosphere.under_roof = false
+	hud.field_sign = ""
+	hud.prompt = ""
+	if _site != null:
+		var site := _site
+		var delta := player.position - site.position
+		atmosphere.under_roof = (site.kind in [&"camp", &"refuge", &"relay"] and delta.length() < 125.0) or (site.kind == &"ruin" and delta.distance_to(SurveyPost.COVER) < 82.0)
+		var count := groups.remaining_at(site.id)
+		hud.field_sign = site.title
+		if site.kind in [&"den", &"village"]:
+			hud.field_sign += "   ·   %d on watch" % count if count > 0 else "   ·   Camp quiet"
+		if _in_reach:
+			var prompt := _site_action(site)
+			if _at_cache:
+				prompt = "Pack supplies   ·   R Browse" if posts[site.id].stocked else ""
+				if _browsing_locker == site.id and _shelf >= 0:
+					var item_name: String = Item.SUPPLIES[_stock(site)[_shelf]][1]
+					prompt = "Take %s   ·   R Next" % item_name
+			elif _at_rope:
+				prompt = "Lower yourself into the den"
+			elif _at_lab:
+				prompt = "Give 8 HP for 12 research XP" if not _donations.has(site.id) else ""
+			hud.prompt = "E   ·   " + prompt if not prompt.is_empty() else ""
 	hud.sheltered = atmosphere.under_roof
-	var store := field.room_at_store(player.position)
-	if store != null:
-		hud.prompt = "E   ·   Take rations from the locker" if field.supplies_left(store) > 0 else "Locker empty"
-		return
-	if shelter != null and not shelter.searched:
-		hud.prompt = "E   ·   Search the abandoned shelter"
-		return
-	var near := _nearby()
-	if near == null:
-		hud.prompt = ""
-		return
-	match near.kind:
-		TrailLandmark.Kind.GUIDE: hud.prompt = "E   ·   Speak to Mara"
-		TrailLandmark.Kind.MEDIC: hud.prompt = "E   ·   Talk to Ivo"
-		TrailLandmark.Kind.FIELD_CASE: hud.prompt = "E   ·   Read the field report"
-		TrailLandmark.Kind.RECEIVER: hud.prompt = "E   ·   Tune the field receiver"
-		TrailLandmark.Kind.REMAINS: hud.prompt = "E   ·   Free your arm from the winch"
-		TrailLandmark.Kind.CACHE: hud.prompt = "E   ·   Open field cache"
-		TrailLandmark.Kind.STONE: hud.prompt = "E   ·   Light the " + STONE_NAMES[near.number - 1]
 
 
-func _nearby() -> TrailLandmark:
-	var closest := INTERACT_RANGE * INTERACT_RANGE
-	var nearest: TrailLandmark
-	var candidates: Array[TrailLandmark] = [_guide, _medic, _receiver, _case, _remains]
-	candidates.append_array(_stones)
-	candidates.append_array(_caches)
-	for landmark: TrailLandmark in candidates:
-		if landmark.lit and landmark.kind in [TrailLandmark.Kind.STONE, TrailLandmark.Kind.CACHE]:
+func _site_action(site: SurveySite) -> String:
+	if assignment.carrying and site.kind == &"refuge":
+		return "Hand the case to Ivo" if assignment.job == SurveyAssignment.Job.MEDICINE else "Bring the scout to shelter"
+	match site.kind:
+		&"camp": return "Talk to Mara"
+		&"relay": return "Service the transmitter" if assignment.job == SurveyAssignment.Job.RADIO else "Listen for a bearing"
+		&"refuge": return "Ask Ivo about the tracks"
+		&"den": return "Survey the cave mouth · rope to the west"
+		&"village": return "Inspect the freight table"
+		_: return "Free the sleeve from the winch" if site == assignment.target and assignment.job == SurveyAssignment.Job.ARM else "Inspect the old winch"
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or hud.screen != ExpeditionHUD.Screen.PLAY:
+		return
+	if event.keycode == KEY_E:
+		get_viewport().set_input_as_handled()
+		interact()
+	elif event.keycode == KEY_R and underground.floor_node == null:
+		_find_site()
+		if _at_cache:
+			get_viewport().set_input_as_handled()
+			_browse_cache(_site)
+			_update_hud()
+
+
+func interact() -> void:
+	if hud.screen != ExpeditionHUD.Screen.PLAY:
+		return
+	if underground.floor_node != null:
+		underground.floor_node.interact()
+		_save()
+		return
+	_find_site()
+	if _site == null or not _in_reach:
+		return
+	var site := _site
+	if _at_rope:
+		underground.enter(site)
+		_save()
+		return
+	if not _at_cache and not _at_lab:
+		_file_specimen(site)
+	if _at_cache:
+		_search_cache(site)
+	elif _at_lab:
+		if not _donations.has(site.id):
+			if player.hp <= 8.0:
+				hud.notify("Too little blood to give a sample.")
+			else:
+				_donations[site.id] = true
+				player.hp -= 8.0
+				player.stamina = minf(player.stamina, player.stamina_max)
+				player.grant_xp(12)
+				hud.notify("Blood sample filed   +12 XP")
+	elif assignment.carrying and site.kind == &"refuge":
+		_finish(true)
+	elif assignment.job == SurveyAssignment.Job.RADIO and site.kind == &"relay":
+		if not assignment.searched.has(site.id):
+			assignment.searched[site.id] = true
+			assignment.candidates.erase(site.id)
+			_record(site.title + " is transmitting.")
+			player.grant_xp(12)
+			if assignment.candidates.is_empty():
+				_finish(true)
+			else:
+				for other: int in assignment.candidates:
+					rumors[other] = true
+				hud.notify("First mast online. The other station is on your chart.")
+		else:
+			hud.notify("This mast is already transmitting.")
+	elif site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO:
+		if assignment.job == SurveyAssignment.Job.ARM:
+			_finish(true)
+		elif not assignment.carrying:
+			assignment.carrying = true
+			assignment.searched[site.id] = true
+			_scout.visible = assignment.job == SurveyAssignment.Job.RESCUE
+			_scout.position = player.position
+			assignment.candidates.clear()
+			for other: SurveySite in atlas.sites:
+				if other.kind == &"refuge":
+					rumors[other.id] = true
+					assignment.candidates.append(other.id)
+			_record("The return addresses are on the field chart. Either refuge can take us in.")
+			hud.notify("Refuges marked on your chart")
+	elif site.kind in [&"relay", &"refuge"]:
+		_read_clue(site)
+	elif site.kind == &"camp":
+		_talk("Mara", "Four parties left by different trails. Open your field map with M and pin a bearing. The radio operators took readings. Ivo knows what the search parties saw. Either can help you choose where to spend your blood.")
+	else:
+		if not assignment.searched.has(site.id):
+			assignment.searched[site.id] = true
+			assignment.candidates.erase(site.id)
+			var note := site.title + " has already been searched."
+			_record(note)
+			hud.notify(note)
+		else:
+			hud.notify("You have already searched here.")
+	_refresh_post(site)
+	_update_hud()
+	_save()
+
+
+func _space_changed() -> void:
+	_site = null
+	var outside := underground.floor_node == null
+	for post: SurveyPost in posts.values():
+		post.visible = outside
+	_scout.visible = outside and assignment.carrying and assignment.job == SurveyAssignment.Job.RESCUE
+	if _scout.visible:
+		_scout.position = player.position
+	_update_hud()
+
+
+func _relic_recovered(depth: int) -> void:
+	player.grant_xp(12)
+	_record("%s · recovered the relic on floor %d." % [underground.mouth.title, depth])
+	hud.notify("Relic filed   +12 XP")
+
+
+func _cave_guard_fell(_kind: StringName, _at: Vector2, by_player: bool) -> void:
+	if by_player:
+		_kills += 1
+		player.grant_xp(12, true)
+
+
+func _read_clue(site: SurveySite) -> void:
+	if assignment.job == SurveyAssignment.Job.RADIO:
+		for id: int in assignment.candidates:
+			rumors[id] = true
+		_talk("Ivo", "Both repeaters are marked on your chart. You can reach them in either order.")
+		return
+	if assignment.carrying:
+		_talk("Field receiver", "The evacuation frequencies are clear. Either refuge can take the delivery.")
+		return
+	assignment.narrow(site.kind == &"relay")
+	var names := PackedStringArray()
+	for id: int in assignment.candidates:
+		rumors[id] = true
+		names.append(atlas.sites[id].title)
+	var observation := "The radio echo fits " if site.kind == &"relay" else "The tracks in Ivo's report fit "
+	var note := observation + " or ".join(names) + "."
+	if not _clues.has(site.id):
+		_clues[site.id] = true
+		player.grant_xp(8)
+	_record(note)
+	_talk("Field receiver" if site.kind == &"relay" else "Ivo", note + " The bearings are pencilled on your map.")
+
+
+func _taken_at(site: SurveySite) -> PackedInt32Array:
+	if _taken_stock.has(site.id):
+		return _taken_stock[site.id]
+	# Early field logs stored only the number packed from the front of the shelf.
+	return PackedInt32Array(range(int(stock_used.get(site.id, 0))))
+
+
+func _browse_cache(site: SurveySite) -> void:
+	var size := _stock(site).size()
+	var taken := _taken_at(site)
+	for step: int in range(1, size + 1):
+		var next := posmod(_shelf + step, size)
+		if not taken.has(next):
+			_browsing_locker = site.id
+			_shelf = next
+			return
+	_browsing_locker = -1
+	_shelf = -1
+
+
+func _search_cache(site: SurveySite) -> void:
+	var contents := _stock(site)
+	var taken := _taken_at(site)
+	var loot := PackedStringArray()
+	var browsing := site.id == _browsing_locker
+	for i: int in contents.size():
+		if taken.has(i) or (browsing and i != _shelf):
 			continue
-		var distance := player.global_position.distance_squared_to(landmark.global_position)
-		if landmark == _remains and distance > 85.0 * 85.0:
-			continue
-		if distance < closest:
-			nearest = landmark
-			closest = distance
-	return nearest
-
-
-func _load_shelter(coord: Vector2i) -> void:
-	var site := SurveyShelter.site_for(world, coord)
-	if not site.is_finite() or _near_room(site, 110.0):
-		return
-	var shelter := SurveyShelter.new()
-	shelter.position = to_local(site)
-	shelter.searched = _remaining_provisions.get(coord, 3) == 0
-	shelter.coord = coord
-	var region := ExpeditionRoute.region_at(site, world.seed_value)
-	shelter.facade = 2 if region == 2 else posmod(coord.x + coord.y, 2)
-	shelter.trail_to_south = site.y < ExpeditionRoute.center_y(site.x, world.seed_value)
-	shelter.explorer = player
-	add_child(shelter)
-	_shelters[coord] = shelter
-
-
-func _unload_shelter(coord: Vector2i) -> void:
-	var shelter: SurveyShelter = _shelters.get(coord)
-	if shelter != null:
-		_shelters.erase(coord)
-		shelter.queue_free()
-
-
-func _local_shelter() -> SurveyShelter:
-	var point := world.dual_grid.to_local(player.global_position)
-	var tile := ChunkGenerator.world_pos_to_tile(point, world.dual_grid.tile_set.tile_size)
-	var coord := ChunkGenerator.tile_to_chunk(tile, world.chunk_size)
-	var shelter: SurveyShelter = _shelters.get(coord)
-	if shelter != null and shelter.contains(player.global_position):
-		return shelter
-	return null
+		var item := Item.supply(contents[i])
+		if not player.inventory.add_item(item):
+			break
+		taken.append(i)
+		loot.append(item.item_name)
+	_taken_stock[site.id] = taken
+	stock_used[site.id] = taken.size()
+	if not loot.is_empty():
+		hud.notify("Packed " + ", ".join(loot))
+		if browsing:
+			_browse_cache(site)
+	elif taken.size() == contents.size():
+		hud.notify("Locker empty")
+	else:
+		hud.notify("Pack full. Supplies stay here.")
 
 
 func _record(note: String) -> void:
@@ -271,100 +517,40 @@ func _record(note: String) -> void:
 		hud.journal_notes.append(note)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_E and event.pressed and not event.echo:
-		get_viewport().set_input_as_handled()
-		interact()
-
-
-func interact() -> void:
-	if hud.screen != ExpeditionHUD.Screen.PLAY:
+func _file_specimen(site: SurveySite) -> void:
+	var category := [&"den", &"village", &"ruin"].find(site.kind)
+	if category < 0:
 		return
-	var store := field.room_at_store(player.position)
-	if store != null:
-		if field.supplies_left(store) > 0:
-			hud.notify(field.take_provisions(store, player.inventory))
-			_update_hud()
+	var index := Vector2i(site.region, category)
+	if catalogue.has(index):
 		return
-	var shelter := _local_shelter()
-	if shelter != null and not shelter.searched:
-		_take_provisions(shelter)
-		_update_hud()
-		return
-	var near := _nearby()
-	if near == null:
-		return
-	match near.kind:
-		TrailLandmark.Kind.GUIDE:
-			_record("Mara follows orange ropes to shelter. Pale gravel under water means I can wade.")
-			_dialogue("Mara", "The animal went east with your arm. See the pale gravel? You can wade there. When the road forks, follow the orange tags for shelter. Both trails meet again on the far side.")
-		TrailLandmark.Kind.FIELD_CASE:
-			_record("The field report shows a ruined kiln with a broken winch. Bandage scraps snagged on its cable.")
-			_dialogue("Field report", "A surveyor sketched a sheared winch on a brick kiln. The cable runs down the approach. Several strands caught in it match the cloth on your shoulder.")
-		TrailLandmark.Kind.RECEIVER:
-			_light(near)
-			var side := "north" if _kiln.exit.y < ExpeditionRoute.center_y(_kiln.exit.x, world.seed_value) else "south"
-			var bearing := "%s, %s of the survey road" % [_kiln.approach_name, side]
-			_record("The radio places the kiln at " + bearing + ". Follow the frayed cable off the road.")
-			_dialogue("Field receiver", "The last call repeats. “Winch crew, last sighting at %s. Follow the frayed cable. There's a sleeve still hanging off the drum.”" % bearing)
-		TrailLandmark.Kind.MEDIC:
-			if not _medic_supplied:
-				_medic_supplied = true
-				player.inventory.spawn_pickup(&"fresh_meat", near.position + Vector2(66, 24))
-			_record("Ivo watches the shadows on the kiln floor. Cross after the rock lands, or take the covered siding.")
-			_dialogue("Ivo", "Hear the stone roll off the kiln roof? It lands in the same cut. Watch the shadow, wait for the dust, then cross. The crew used the covered siding to carry patients. Take some meat for the bleeding.")
-		TrailLandmark.Kind.CACHE:
-			_light(near)
-			player.inventory.spawn_pickup(&"fresh_meat", near.position + Vector2(-40, 35))
-			player.inventory.spawn_pickup(&"soda_can", near.position + Vector2(46, 22))
-			hud.notify("Field cache opened")
-			sound.cue(&"supply")
-		TrailLandmark.Kind.STONE:
-			_light(near)
-			_progress += 1
-			var stone_name: String = STONE_NAMES[near.number - 1]
-			_record(stone_name + " is lit. I can recognise this crossing on my way back.")
-			hud.notify(stone_name + " lit")
-			sound.cue(&"stone")
-		TrailLandmark.Kind.REMAINS:
-			_record("I recognised my sleeve at the ruined kiln. The search is over.")
-			_finish(true)
-			return
-	_update_hud()
+	catalogue[index] = site.title
+	player.grant_xp(8)
+	var name_for_record: String = ["wildlife signs", "settlement survey", "ruin sketch"][category]
+	var line := "%s %s filed · %d/12" % [ExpeditionHUD.REGIONS[site.region], name_for_record, catalogue.size()]
+	if catalogue.size() == 3:
+		line += ". Mara stocked Vampire Teeth at camp."
+	elif catalogue.size() == 6:
+		line += ". Sickle Cell is now available in the camp locker."
+	elif catalogue.size() == 12:
+		line += ". The atlas is complete. Future commissions fully restore your health at departure."
+	_record(line)
+	_refresh_post(atlas.sites[0])
 
 
-## Two slots belong to each locker. Only changed lockers need state outside loaded chunks.
-func _take_provisions(shelter: SurveyShelter) -> void:
-	var remaining: int = _remaining_provisions.get(shelter.coord, 3)
-	var region := ExpeditionRoute.region_at(shelter.global_position, world.seed_value)
-	var regional: Array[StringName] = [&"salted_jerky", &"carrot", &"frozen_berry", &"dragon_fruit", &"soda_can"]
-	var stores := world.world_seed.make_chunk_rng("shelter_provisions", shelter.coord)
-	var food: StringName = &"fresh_meat" if stores.randf() < 0.6 else &"wild_berries"
-	var contents: Array[StringName] = [regional[region], food]
-	var packed := PackedStringArray()
-	for slot: int in contents.size():
-		var bit := 1 << slot
-		if remaining & bit:
-			var supply := Item.supply(contents[slot])
-			if player.inventory.add_item(supply):
-				remaining &= ~bit
-				packed.append(supply.item_name)
-	if packed.is_empty():
-		hud.notify("Pack full. The supplies will keep here.")
-		return
-	_remaining_provisions[shelter.coord] = remaining
-	shelter.searched = remaining == 0
-	shelter.queue_redraw()
-	_record("Survey huts have food. The painted arrow by each door points back toward the survey road.")
-	hud.notify("Packed " + " and ".join(packed))
-	sound.cue(&"supply")
+func _talk(speaker: String, words: String) -> void:
+	_screen(ExpeditionHUD.Screen.DIALOGUE)
+	hud.talk(speaker, words)
 
 
-func _light(landmark: TrailLandmark) -> void:
-	landmark.lit = true
-	if landmark.signal_lamp != null:
-		landmark.signal_lamp.enabled = true
-	landmark.queue_redraw()
+func _guard_fell(_kind: StringName, at: Vector2, by_player: bool, cleared: bool) -> void:
+	if by_player:
+		_kills += 1
+		player.grant_xp(12, true)
+	if cleared:
+		player.inventory.spawn_pickup(&"fresh_meat", at)
+		player.inventory.spawn_pickup(&"honeycomb", at + Vector2(32, 12))
+		hud.notify("The last guard fell. The camp has provisions.")
 
 
 func _shoot(origin: Vector2, direction: Vector2) -> void:
@@ -377,39 +563,148 @@ func _pulse(center: Vector2) -> void:
 	sound.cue(&"supply")
 
 
-func _enemy_down(kind: StringName, at: Vector2) -> void:
-	_kills += 1
-	if kind != &"dwarf_thief" and _loot_rng.randf() < 0.56:
-		player.inventory.spawn_pickup(&"fresh_meat" if _loot_rng.randf() < 0.68 else &"wild_berries", at)
+func _training_earned() -> void:
+	_offer_training = true
 
 
-func _dialogue(speaker: String, words: String) -> void:
-	_set_screen(ExpeditionHUD.Screen.DIALOGUE)
-	hud.talk(speaker, words)
+func _choose_upgrade(index: int) -> void:
+	if hud.screen == ExpeditionHUD.Screen.UPGRADE and player.apply_upgrade(index):
+		_update_hud()
+		if player.upgrade_points == 0:
+			_screen(ExpeditionHUD.Screen.PLAY)
+		_save()
 
 
-func _toggle_pause() -> void:
-	_set_screen(ExpeditionHUD.Screen.PAUSE if hud.screen == ExpeditionHUD.Screen.PLAY else ExpeditionHUD.Screen.PLAY)
+func _toggle_training() -> void:
+	if hud.screen == ExpeditionHUD.Screen.UPGRADE:
+		_screen(ExpeditionHUD.Screen.PLAY)
+	elif player.upgrade_points > 0 and hud.screen in [ExpeditionHUD.Screen.PLAY, ExpeditionHUD.Screen.PAUSE, ExpeditionHUD.Screen.MAP]:
+		_offer_training = false
+		_screen(ExpeditionHUD.Screen.UPGRADE)
+
+
+func _pin_site(id: int) -> void:
+	if id == -1 or (id >= 0 and id < atlas.sites.size() and (discovered.has(id) or rumors.has(id))):
+		pin = id
+		_update_hud()
+		_save()
+
+
+func _toggle_map() -> void:
+	_screen(ExpeditionHUD.Screen.PLAY if hud.screen == ExpeditionHUD.Screen.MAP else ExpeditionHUD.Screen.MAP)
+
+
+func _toggle_journal() -> void:
+	_screen(ExpeditionHUD.Screen.PLAY if hud.screen == ExpeditionHUD.Screen.PAUSE else ExpeditionHUD.Screen.PAUSE)
 
 
 func _menu_action() -> void:
-	if hud.screen in [ExpeditionHUD.Screen.DEFEAT, ExpeditionHUD.Screen.VICTORY]:
-		get_tree().paused = false
-		get_tree().reload_current_scene()
+	if hud.screen == ExpeditionHUD.Screen.TITLE:
+		_active = true
+		if assignment.finished:
+			_screen(ExpeditionHUD.Screen.VICTORY)
+		elif player.hp <= 0.0 or _initial.get("fallen", false):
+			_screen(ExpeditionHUD.Screen.DEFEAT)
+		else:
+			_screen(ExpeditionHUD.Screen.PLAY)
+			_save()
+	elif hud.screen == ExpeditionHUD.Screen.DEFEAT:
+		_recover_at_camp()
+	elif hud.screen == ExpeditionHUD.Screen.VICTORY:
+		_fresh_chart()
 	else:
-		_set_screen(ExpeditionHUD.Screen.PLAY)
+		_screen(ExpeditionHUD.Screen.PLAY)
 
 
-func _set_screen(screen: ExpeditionHUD.Screen) -> void:
-	sound.set_exploring(screen == ExpeditionHUD.Screen.PLAY)
-	get_tree().paused = screen != ExpeditionHUD.Screen.PLAY
-	hotbar.visible = screen == ExpeditionHUD.Screen.PLAY
-	hud.show_screen(screen)
+func _recover_at_camp() -> void:
+	combat.clear_projectiles()
+	for slot: int in player.inventory.inventory_array.size():
+		var item := player.inventory.inventory_array[slot]
+		if item != null:
+			player.inventory.place_item(item, player.position + Vector2.RIGHT.rotated(TAU * slot / 5.0) * 50.0)
+			player.inventory.remove_item(slot)
+	if underground.floor_node != null:
+		underground.leave()
+	player.position = atlas.camp
+	player.reset_physics_interpolation()
+	$Player / Camera2D.reset_smoothing()
+	player.hp = player.max_hp * 0.70
+	player.stamina = player.stamina_max
+	player.inventory.add_item(Item.supply(&"fresh_meat"))
+	if assignment.carrying:
+		assignment.carrying = false
+		assignment.searched.erase(assignment.target.id)
+		assignment.candidates = PackedInt32Array([assignment.target.id])
+		_scout.hide()
+	_initial.erase("fallen")
+	_screen(ExpeditionHUD.Screen.PLAY)
+	_record("Mara carried me home. My supplies lie where I fell.")
+	_save()
+
+
+func _screen(which: ExpeditionHUD.Screen) -> void:
+	get_tree().paused = which != ExpeditionHUD.Screen.PLAY
+	hotbar.visible = which == ExpeditionHUD.Screen.PLAY
+	sound.set_exploring(which == ExpeditionHUD.Screen.PLAY)
+	hud.show_screen(which)
 
 
 func _finish(won: bool) -> void:
 	if hud.screen != ExpeditionHUD.Screen.PLAY:
 		return
+	assignment.finished = won
+	if won:
+		player.grant_xp(24)
 	_update_hud()
 	sound.cue(&"win" if won else &"loss")
-	_set_screen(ExpeditionHUD.Screen.VICTORY if won else ExpeditionHUD.Screen.DEFEAT)
+	_screen(ExpeditionHUD.Screen.VICTORY if won else ExpeditionHUD.Screen.DEFEAT)
+	_save()
+
+
+func _continue_chart() -> void:
+	if hud.screen != ExpeditionHUD.Screen.VICTORY:
+		return
+	var next_player := player.snapshot_progression()
+	next_player.hp = player.max_hp if catalogue.size() >= 12 else minf(player.max_hp, player.hp + 35.0)
+	next_player.stamina = ExpeditionPlayer.stamina_capacity(next_player.hp)
+	next_player.exhausted = false
+	next_player.recovery = 0.0
+	if player.region == 4:
+		next_player.ward = false
+	var seed_rng := world.world_seed.make_rng("next_sheet_%d" % chapter)
+	var data := {"seed": seed_rng.randi(), "root_seed": _root_seed, "chapter": chapter + 1, "previous_job": int(assignment.job), "player": next_player, "catalogue": catalogue.duplicate()}
+	_transfer(data)
+
+
+func _fresh_chart() -> void:
+	var seed_value := WorldSeed.random().master_seed
+	_transfer({"seed": seed_value, "root_seed": seed_value, "chapter": 1})
+
+
+func _transfer(data: Dictionary) -> void:
+	_active = false
+	get_tree().root.set_meta(TRANSFER, data)
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _save() -> void:
+	if not _active or _ephemeral:
+		return
+	var below := underground.floor_node != null
+	var drops := underground.surface_drops if below else underground.collect_drops()
+	var data := {"seed": world.seed_value, "root_seed": _root_seed, "chapter": chapter, "position": player.position,
+		"player": player.snapshot_progression(), "chalk": underground.surface_chalk if below else player.chalk_mark, "assignment": assignment.snapshot(),
+		"groups": groups.snapshot(), "discovered": discovered, "rumors": rumors, "notes": hud.journal_notes, "catalogue": catalogue,
+		"regions": hud.visited_regions, "stock": stock_used, "taken_stock": _taken_stock, "clues": _clues, "donations": _donations, "pin": pin, "time": _time,
+		"previous_job": _initial.get("previous_job", -1),
+		"floors": underground.snapshot(), "delve_site": underground.mouth.id if below else -1,
+		"depth": underground.floor_node.depth if below else 0,
+		"kills": _kills, "fallen": player.hp <= 0.0, "drops": drops}
+	if not FieldLog.write_slot(data):
+		hud.notify("Field log could not be saved.")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		_save()

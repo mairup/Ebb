@@ -76,6 +76,8 @@ func _ready() -> void:
 		if argument.begins_with("--seed=") and argument.trim_prefix("--seed=").is_valid_int():
 			world_seed = WorldSeed.new(argument.trim_prefix("--seed=").to_int())
 			break
+	if has_meta(&"expedition_seed"):
+		world_seed = WorldSeed.new(int(get_meta(&"expedition_seed")))
 	seed_value = world_seed.master_seed
 	generator = ChunkGenerator.new(world_seed, chunk_size, fill_biome, config)
 

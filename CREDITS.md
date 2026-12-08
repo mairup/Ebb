@@ -19,6 +19,8 @@ gameplay sprites were assembled at pixel scale with custom bandages, equipment,
 animation and foot placement. The title landscape, painted ground textures,
 field journal portraits and equipment stills also use OpenAI image generation.
 
+The Field Survey cave mouth, freight longhouse, field shelters and outland creature sheet were created for Ebb using OpenAI image generation. The bandaged condition tag, canvas compass strap, five-pocket supply roll, open field ledger and four illustrated training studies were created for Ebb using OpenAI image generation. The game draws the chart geography, cave floors, compass needle, ink gauges and interface animations.
+
 ## Third-party assets
 
 Any asset downloaded from an external source (itch.io, OpenGameArt, Freesound,

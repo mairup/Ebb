@@ -4,6 +4,12 @@ extends Node2D
 ## Cached chunk dressing. Ground traces follow the world-space road and fold
 ## across chunk edges. Large ruins reserve a footprint among the seeded stands.
 const SHEET: Texture2D = preload("res://assets/expedition_scenery.png")
+const RELIEFS := preload("res://assets/backcountry_props.png")
+const SHADOW := preload("res://assets/scenery_shadow.tres")
+const RELIEF_CELL := Vector2(176, 176)
+# Tall, middle and ground-level pieces each get a different footprint.
+const RELIEF_COLUMN := [0, 1, 2, 1, 3, 3]
+const RELIEF_SIZE := [62.0, 58.0, 58.0, 48.0, 40.0, 30.0]
 const FLECKS: Texture2D = preload("res://assets/ground_flecks.png")
 const RUINS: Texture2D = preload("res://assets/trail_ruins.png")
 const FRAME := Vector2(48, 64)
@@ -13,6 +19,8 @@ const RUIN_FRAME := Vector2(192, 144)
 const STATION_OFFSETS := [-285.0, -265.0, -650.0, -260.0]
 
 var _sources: Array[Rect2] = []
+var _textures: Array[Texture2D] = []
+var _mirrored := PackedByteArray()
 var _destinations: Array[Rect2] = []
 var _sites: Dictionary[int, Vector2] = {}
 var _route_marks: Array[Transform2D] = []
@@ -33,7 +41,7 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 		rng = WorldSeed.new(generator.country.root_seed).make_chunk_rng("scenery", country_origin)
 	_chunk_edge = size * tile_size
 	position = Vector2(origin * tile_size)
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	var chunk_bounds := Rect2(position, Vector2.ONE * _chunk_edge)
 	if generator.atlas != null:
@@ -87,13 +95,13 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 				scale_factor = rng.randf_range(0.65, 1.0)
 			else:
 				var thicket := smoothstep(-0.25, 0.35, -generator.habitat_at(tile))
-				if density < lerpf(0.012, 0.20, thicket):
+				if density < lerpf(0.008, 0.12, thicket):
 					variant = rng.randi_range(0, 1)
 					scale_factor = rng.randf_range(1.9, 3.35)
-				elif density < lerpf(0.09, 0.40, thicket):
+				elif density < lerpf(0.055, 0.27, thicket):
 					variant = rng.randi_range(2, 3)
 					scale_factor = rng.randf_range(1.25, 2.0)
-				elif density < lerpf(0.19, 0.60, thicket):
+				elif density < lerpf(0.16, 0.47, thicket):
 					variant = rng.randi_range(4, 5)
 					scale_factor = rng.randf_range(1.0, 1.65)
 				else:
@@ -107,8 +115,18 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 						under_canopy = generator.sample_biome(canopy_tile)
 					if under_canopy in BiomeData.WET or under_canopy == BiomeData.Biome.RIVER_BANK:
 						continue
-			_sources.append(Rect2(Vector2(variant, region) * FRAME, FRAME))
-			_destinations.append(Rect2((local - FEET * scale_factor).round(), (FRAME * scale_factor).round()))
+			if region < 5:
+				var extent := Vector2.ONE * float(RELIEF_SIZE[variant]) * scale_factor
+				var familiar_form := int(RELIEF_COLUMN[variant]) + 4 * rng.randi_range(0, 1)
+				_mirrored.append(rng.randi_range(0, 1))
+				_textures.append(RELIEFS)
+				_sources.append(Rect2(Vector2(familiar_form, region) * RELIEF_CELL, RELIEF_CELL))
+				_destinations.append(Rect2((local - extent * Vector2(0.5, 0.965)).round(), extent.round()))
+			else:
+				_mirrored.append(0)
+				_textures.append(SHEET)
+				_sources.append(Rect2(Vector2(variant, region) * FRAME, FRAME))
+				_destinations.append(Rect2((local - FEET * scale_factor).round(), (FRAME * scale_factor).round()))
 
 
 ## Survey ribbons stop at clearings, leaving room for each settlement's own silhouette.
@@ -180,7 +198,7 @@ func _place_road_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
 
 
 func _draw() -> void:
-	draw_texture_rect(FLECKS, Rect2(Vector2.ZERO, Vector2.ONE * _chunk_edge), true)
+	draw_texture_rect(FLECKS, Rect2(Vector2.ZERO, Vector2.ONE * _chunk_edge), true, Color(1.0, 1.0, 1.0, 0.23))
 	for i: int in _route_marks.size():
 		var trace := _route_marks[i]
 		var index: int = _route_indices[i]
@@ -213,10 +231,13 @@ func _draw() -> void:
 			5:
 				var y := 16.0 if posmod(index, 2) else -10.0
 				var length: float = 15.0 + posmod(index * 3, 10)
-				draw_set_transform(trace.origin + trace.y * y, trace.get_rotation(), Vector2(1.0, 0.48))
-				draw_circle(Vector2(1, 4), length, Color("#415b58"))
-				draw_circle(Vector2.ZERO, length, Color("#93917b"))
-				draw_line(Vector2(-length * 0.57, -3), Vector2(2, -8), Color("#c1bba4"), 2.0)
+				var foot := trace.origin + trace.y * y
+				var width := length * 2.38
+				var stone := Vector2(1 if index % 3 == 0 else 2 if index % 3 == 1 else 3, 3)
+				draw_set_transform(Vector2.ZERO)
+				draw_texture_rect(SHADOW, Rect2(foot - Vector2(width * 0.44, 5), Vector2(width, 10)), false)
+				draw_texture_rect_region(RELIEFS, Rect2(foot - Vector2(width * 0.5, width * 0.46), Vector2(width, width * 0.49)),
+					Rect2(stone * RELIEF_CELL, RELIEF_CELL), Color(1.22, 1.22, 1.10))
 	draw_set_transform(Vector2.ZERO)
 	for post: Transform2D in _survey_posts:
 		var foot := post.origin
@@ -225,7 +246,16 @@ func _draw() -> void:
 		draw_line(foot, tip, Color("#514b40"), 4)
 		draw_line(tip, tip + post.x * 11 + Vector2(1, 3), Color("#d89963"), 5)
 	for i: int in _sources.size():
-		draw_texture_rect_region(SHEET, _destinations[i], _sources[i], Color("#d4d7c7"))
+		var rect := _destinations[i]
+		if _textures[i] == RELIEFS and rect.size.x >= 40.0:
+			var size_px := Vector2(rect.size.x * 0.93, rect.size.y * 0.23)
+			var footing := rect.position + rect.size * Vector2(0.55, 0.92)
+			draw_texture_rect(SHADOW, Rect2(footing - size_px * 0.5, size_px), false)
+		if _mirrored[i]:
+			draw_set_transform(Vector2(rect.position.x + rect.end.x, 0), 0.0, Vector2(-1, 1))
+		draw_texture_rect_region(_textures[i], rect, _sources[i], Color("#eeede1"))
+		if _mirrored[i]:
+			draw_set_transform(Vector2.ZERO)
 	for stage: int in _sites:
 		var at: Vector2 = _sites[stage]
 		var rect := Rect2(at - Vector2(96, 123) * 2.2, RUIN_FRAME * 2.2)

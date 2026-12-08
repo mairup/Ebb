@@ -1,7 +1,8 @@
 shader_type canvas_item;
 
 uniform sampler2D grain : repeat_enable, filter_linear;
-// Deep, shallow, stony ford, molten flow.
+#include "res://assets/survey_pigment.gdshaderinc"
+// Deep river, shallow water, ford and lava use the same terrain silhouettes as movement.
 uniform int surface_kind = 0;
 varying vec2 world_pos;
 
@@ -10,33 +11,29 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 p = floor(world_pos * 0.5) * 2.0;
+	vec2 p = world_pos;
+	vec2 warp = sin(p.yx * 0.006135923 + 0.5 * sin(p * 0.003067962)) * 0.48;
 	float t = TIME;
 	if (surface_kind == 3) {
-		vec2 drift = p - vec2(3.0, 6.0) * t;
-		float roll = texture(grain, drift / 167.0).r;
-		float crust = smoothstep(0.42, 0.71, texture(grain, drift / vec2(180.0, 130.0) + roll * 0.19).b);
-		vec3 rock = COLOR.rgb * vec3(0.41, 0.39, 0.48);
-		vec3 melt = COLOR.rgb * (1.05 + roll * 0.25) + vec3(0.05, 0.012, 0.0);
-		COLOR.rgb = mix(melt, rock, crust * 0.77);
+		vec2 magma_uv = p / 128.0 + warp * 0.12;
+		vec3 magma = painted_wash(vec2(3.0, 2.0), magma_uv + vec2(0.01 * sin(t * 0.25 + warp.x), 0.012 * sin(t * 0.19 + warp.y)), vec2(128.0));
+		float hot = smoothstep(0.10, 0.63, magma.r - magma.b);
+		float pulse = texture(grain, p / 128.0 - vec2(t * 0.019, t * 0.027)).r;
+		COLOR.rgb = mix(COLOR.rgb * vec3(0.58, 0.57, 0.64), magma, 0.80) + hot * pulse * vec3(0.13, 0.049, 0.012);
 	} else {
-		float bend = sin(p.y / 310.0) * 0.29 + sin(p.y / 512.0) * 0.20;
-		vec2 drift = p - vec2(bend, 1.0) * t * 31.0;
-		float eddy = texture(grain, drift / vec2(177.0, 242.0)).r;
-		float chop = texture(grain, (p - vec2(-5.0, 17.0) * t) / vec2(89.0, 55.0)).b;
-		float crest = sin(drift.y * 0.117 + drift.x * 0.022 + eddy * 9.0 + chop * 1.8);
-		float foam = smoothstep(0.82, 0.995, crest) * smoothstep(0.47, 0.69, eddy + chop * 0.13);
-		vec3 water = COLOR.rgb * (0.79 + 0.29 * eddy + 0.11 * chop);
+		float bend = sin(p.y * (TAU / 4096.0)) * 0.22;
+		vec2 drift = p - vec2(bend, 1.0) * t * 16.0;
+		float eddy = 0.5 + 0.32 * sin(drift.x * 0.012272 + 1.4 * sin(drift.y * 0.006136)) + 0.16 * sin(drift.y * 0.024544 + warp.x);
+		vec3 undertow = painted_wash(vec2(3.0, 3.0), drift / vec2(256.0, 128.0) + warp * 0.12, vec2(64.0, 128.0));
+		float ripple = sin(drift.y * 0.098175 + drift.x * 0.024544 + eddy * 6.0);
+		float crest = smoothstep(0.90, 1.0, ripple) * smoothstep(0.47, 0.78, eddy);
 		if (surface_kind == 0) {
-			// A cold, quieter channel makes the moving, gravel-lit shallows legible from upstream.
-			water *= vec3(0.72, 0.83, 0.94);
-			foam *= 0.55;
+			COLOR.rgb = COLOR.rgb * 0.51 + undertow * 0.46 + crest * vec3(0.09, 0.13, 0.13);
+		} else {
+			vec3 gravel = painted_wash(vec2(2.0, 3.0), p / 128.0 + warp * 0.13 + vec2(ripple, eddy) * 0.008, vec2(128.0));
+			float depth = surface_kind == 2 ? 0.24 : 0.55;
+			vec3 bed = COLOR.rgb * (0.53 + 0.38 * eddy) + (gravel - vec3(0.23, 0.25, 0.23)) * 0.85;
+			COLOR.rgb = mix(bed, COLOR.rgb * 0.61 + undertow * 0.50, depth) + crest * vec3(0.07, 0.10, 0.095);
 		}
-		if (surface_kind != 0) {
-			// Mineral shapes under the surface stay still as reflections travel over them.
-			float gravel = texture(grain, p / vec2(102.0, 86.0)).b;
-			water += vec3(0.12, 0.13, 0.09) * smoothstep(0.47, 0.73, gravel);
-		}
-		COLOR.rgb = water + vec3(0.36, 0.46, 0.43) * foam * (0.56 + float(surface_kind) * 0.11);
 	}
 }

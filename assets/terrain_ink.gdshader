@@ -1,10 +1,11 @@
 shader_type canvas_item;
 
 uniform sampler2D grain : repeat_enable, filter_linear;
-uniform sampler2D painted_ground : repeat_disable, filter_linear;
+#include "res://assets/survey_pigment.gdshaderinc"
 uniform vec2 atlas_cell;
 uniform vec3 mean_ink;
-uniform float paint_strength = 0.0;
+uniform float paint_strength = 0.8;
+uniform float scale_px = 256.0;
 varying vec2 ground_position;
 
 void vertex() {
@@ -12,20 +13,13 @@ void vertex() {
 }
 
 void fragment() {
-	// All masks share world coordinates, so a wash continues across tile and chunk edges.
-	vec2 p = floor(ground_position / 3.0) * 3.0;
-	float broad = texture(grain, p / 1460.0).r;
-	vec3 fibers = texture(grain, p / vec2(288.0, 185.0)).rgb;
-	float value = 0.78 + 0.32 * broad + 0.13 * fibers.r;
-	float grit = step(0.78, fibers.g) * 0.035 - step(fibers.g, 0.16) * 0.045;
-	vec3 light = vec3(value + grit);
-	if (paint_strength > 0.0) {
-		vec2 repeat_uv = p / vec2(415.0, 380.0) + vec2(broad, fibers.r) * 0.09;
-		vec2 mirror_uv = 1.0 - abs(mod(repeat_uv, 2.0) - 1.0);
-		vec2 atlas_uv = (atlas_cell + clamp(mirror_uv, vec2(0.003), vec2(0.997))) / vec2(3.0, 2.0);
-		vec3 relative = (texture(painted_ground, atlas_uv).rgb - mean_ink) / max(mean_ink, vec3(0.16));
-		float tone = dot(relative, vec3(0.299, 0.587, 0.114));
-		light += clamp(mix(vec3(tone), relative, 0.28), vec3(-0.74), vec3(0.82)) * paint_strength;
-	}
-	COLOR.rgb = clamp(COLOR.rgb * light, 0.0, 1.0);
+	vec2 p = ground_position;
+	vec3 grain_wash = texture(grain, p / 1024.0).rgb;
+	vec2 waves = sin(p.yx * 0.006135923 + 0.7 * sin(p * 0.003067962));
+	vec2 uv = p / (scale_px * 0.5) + waves * 0.082;
+	vec3 pigment = painted_wash(atlas_cell, uv, vec2(32768.0 / scale_px));
+	vec3 detail = (pigment - mean_ink) / max(mean_ink, vec3(0.14));
+	float tone = dot(detail, vec3(0.30, 0.58, 0.12));
+	vec3 relief = clamp(mix(vec3(tone), detail, 0.65), vec3(-0.80), vec3(1.15));
+	COLOR.rgb = clamp(COLOR.rgb * (0.974 + 0.046 * grain_wash.r + relief * paint_strength * 0.83), 0.0, 1.0);
 }

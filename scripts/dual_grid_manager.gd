@@ -33,23 +33,25 @@ const COLORS := {
 var _world: Dictionary = {}
 var _layers: Array[TileMapLayer] = []
 
-# Per-patch mean RGB measured from the painting. Centering the detail on its
-# source color preserves the visible differences between the underlying biomes.
+# The sixteen painted swatches share the display palette of the survey map.
+const GROUND := preload("res://assets/backcountry_ground.png")
 const PATCH_MEANS: Array[Vector3] = [
-	Vector3(0.249, 0.214, 0.152), Vector3(0.351, 0.273, 0.233),
-	Vector3(0.237, 0.197, 0.181), Vector3(0.509, 0.553, 0.616),
-	Vector3(0.343, 0.324, 0.317), Vector3(0.216, 0.202, 0.206),
+	Vector3(0.297, 0.276, 0.133), Vector3(0.264, 0.191, 0.148), Vector3(0.238, 0.190, 0.154), Vector3(0.324, 0.254, 0.185),
+	Vector3(0.631, 0.661, 0.730), Vector3(0.338, 0.490, 0.585), Vector3(0.427, 0.418, 0.419), Vector3(0.345, 0.275, 0.283),
+	Vector3(0.224, 0.220, 0.229), Vector3(0.258, 0.178, 0.157), Vector3(0.216, 0.192, 0.206), Vector3(0.502, 0.252, 0.162),
+	Vector3(0.384, 0.317, 0.261), Vector3(0.349, 0.326, 0.304), Vector3(0.328, 0.361, 0.331), Vector3(0.139, 0.234, 0.264),
 ]
 
 
-func _ground_material(patch: int, strength: float) -> ShaderMaterial:
+func _ground_material(patch: int, strength: float, scale_px: float = 256.0) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://assets/terrain_ink.gdshader")
 	material.set_shader_parameter("grain", preload("res://assets/terrain_grain.png"))
-	material.set_shader_parameter("painted_ground", preload("res://assets/painted_ground.jpg"))
-	material.set_shader_parameter("atlas_cell", Vector2(patch % 3, floori(patch / 3.0)))
+	material.set_shader_parameter("painted_ground", GROUND)
+	material.set_shader_parameter("atlas_cell", Vector2(patch % 4, floori(patch / 4.0)))
 	material.set_shader_parameter("mean_ink", PATCH_MEANS[patch])
 	material.set_shader_parameter("paint_strength", strength)
+	material.set_shader_parameter("scale_px", scale_px)
 	return material
 
 
@@ -57,31 +59,37 @@ func _flow_material(kind: int) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://assets/flowing_water.gdshader")
 	material.set_shader_parameter("grain", preload("res://assets/terrain_grain.png"))
+	material.set_shader_parameter("painted_ground", GROUND)
 	material.set_shader_parameter("surface_kind", kind)
 	return material
 
 
 func _surface_materials() -> Dictionary[int, ShaderMaterial]:
-	var grass := _ground_material(0, 0.59)
-	var trail := _ground_material(1, 0.42)
-	var marsh := _ground_material(2, 0.58)
-	var snow := _ground_material(3, 0.57)
-	var scree := _ground_material(4, 0.64)
-	var basalt := _ground_material(5, 0.67)
 	var surfaces: Dictionary[int, ShaderMaterial] = {}
-	for surface: int in COLORS:
-		match surface:
-			BiomeData.Biome.GRASS, BiomeData.Biome.GROVE: surfaces[surface] = grass
-			BiomeData.Biome.SWAMP, BiomeData.Biome.REEDBANK: surfaces[surface] = marsh
-			BiomeData.Biome.ICE, BiomeData.Biome.BLUE_ICE, BiomeData.Biome.CREVASSE: surfaces[surface] = snow
-			BiomeData.Biome.ROCKY, BiomeData.Biome.SCREE, BiomeData.Biome.SHALE: surfaces[surface] = scree
-			BiomeData.Biome.LAVA, BiomeData.Biome.CINDER, BiomeData.Biome.BURNT_CRUST: surfaces[surface] = basalt
-			BiomeData.Biome.WATER: surfaces[surface] = _flow_material(0)
-			BiomeData.Biome.SHALLOW_WATER: surfaces[surface] = _flow_material(1)
-			BiomeData.Biome.RIVER_FORD: surfaces[surface] = _flow_material(2)
-			BiomeData.Biome.MOLTEN: surfaces[surface] = _flow_material(3)
-			BiomeData.Biome.RIVER_BANK: surfaces[surface] = scree
-			_: surfaces[surface] = trail
+	surfaces[BiomeData.Biome.GRASS] = _ground_material(0, 0.82)
+	surfaces[BiomeData.Biome.GROVE] = _ground_material(1, 0.82)
+	surfaces[BiomeData.Biome.SWAMP] = _ground_material(2, 0.78)
+	surfaces[BiomeData.Biome.REEDBANK] = _ground_material(3, 0.75)
+	surfaces[BiomeData.Biome.ICE] = _ground_material(4, 0.92, 512.0)
+	surfaces[BiomeData.Biome.BLUE_ICE] = _ground_material(5, 0.83, 512.0)
+	surfaces[BiomeData.Biome.CREVASSE] = surfaces[BiomeData.Biome.BLUE_ICE]
+	surfaces[BiomeData.Biome.ROCKY] = _ground_material(6, 0.92)
+	surfaces[BiomeData.Biome.SHALE] = _ground_material(7, 0.87)
+	surfaces[BiomeData.Biome.SCREE] = _ground_material(13, 0.78)
+	surfaces[BiomeData.Biome.LAVA] = _ground_material(8, 0.9)
+	surfaces[BiomeData.Biome.CINDER] = _ground_material(9, 0.88)
+	surfaces[BiomeData.Biome.BURNT_CRUST] = _ground_material(10, 0.90)
+	surfaces[BiomeData.Biome.RIVER_BANK] = surfaces[BiomeData.Biome.SCREE]
+	# Travellers wear local material smooth. A lighter palette and quieter wash keep the track legible.
+	surfaces[BiomeData.Biome.GRASS_TRAIL] = _ground_material(12, 0.60)
+	surfaces[BiomeData.Biome.SWAMP_TRAIL] = _ground_material(12, 0.49)
+	surfaces[BiomeData.Biome.ICE_TRAIL] = _ground_material(4, 0.55)
+	surfaces[BiomeData.Biome.ROCKY_TRAIL] = _ground_material(13, 0.54)
+	surfaces[BiomeData.Biome.LAVA_TRAIL] = _ground_material(9, 0.49)
+	surfaces[BiomeData.Biome.WATER] = _flow_material(0)
+	surfaces[BiomeData.Biome.SHALLOW_WATER] = _flow_material(1)
+	surfaces[BiomeData.Biome.RIVER_FORD] = _flow_material(2)
+	surfaces[BiomeData.Biome.MOLTEN] = _flow_material(3)
 	return surfaces
 
 

@@ -6,15 +6,18 @@ var _posts := PackedVector2Array()
 var _lean := PackedFloat32Array()
 
 
-func setup(seed_value: int) -> void:
+func setup(seed_value: int, rooms: Array[EncounterRoom]) -> void:
 	var rng := WorldSeed.new(seed_value).make_rng("survey_line")
 	for leg: int in 4:
 		var start := ExpeditionRoute.point(leg, seed_value)
 		var end := ExpeditionRoute.point(leg + 1, seed_value)
-		for i: int in range(1, 8):
-			var t := (i + rng.randf_range(-0.2, 0.2)) / 8.0
+		var intervals := maxi(2, ceili((end.x - start.x) / 690.0))
+		for i: int in range(1, intervals):
+			var t := (i + rng.randf_range(-0.2, 0.2)) / intervals
 			var x := lerpf(start.x, end.x, t)
 			var y := ExpeditionRoute.center_y(x, seed_value) - rng.randf_range(89.0, 126.0)
+			if x >= rooms.back().entrance.x or rooms.any(func(room: EncounterRoom) -> bool: return room.bounds.has_point(Vector2(x, y))):
+				continue
 			_posts.append(Vector2(x, y).round())
 			_lean.append(rng.randf_range(-7.0, 6.0))
 	z_index = 2

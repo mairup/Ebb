@@ -28,7 +28,7 @@ func setup(player: CharacterBody2D, sample_ground: Callable = Callable()) -> voi
 
 
 ## Adds an enemy centered on [param at] in world coordinates.
-func spawn_enemy(kind: StringName, at: Vector2) -> Node2D:
+func spawn_enemy(kind: StringName, at: Vector2, guard_radius: float = INF) -> Node2D:
 	var enemy := Enemy.new()
 	if not enemy.configure(kind):
 		push_error("Unknown expedition enemy: %s" % kind)
@@ -38,6 +38,7 @@ func spawn_enemy(kind: StringName, at: Vector2) -> Node2D:
 	enemy.global_position = at
 	enemy.bind_ground(_sample_ground)
 	enemy.home = enemy.global_position
+	enemy.guard_radius = guard_radius
 	enemy.projectile_requested.connect(_enemy_projectile)
 	enemy.strike.connect(_strike_player)
 	if kind == &"dwarf_thief":
@@ -71,7 +72,8 @@ func _physics_process(delta: float) -> void:
 		var shot_reach: float = SHOT_SPEED * SHOT_LIFETIME + enemy.hit_radius + SHOT_HIT_MARGIN
 		var retaliating: bool = (enemy.engaged and enemy.health < enemy.max_health
 			and enemy.global_position.distance_squared_to(origin) <= shot_reach * shot_reach)
-		if retaliating or enemy.global_position.distance_squared_to(center) <= ALERT_DISTANCE * ALERT_DISTANCE:
+		var near_post := enemy.home.distance_squared_to(center) <= enemy.guard_radius * enemy.guard_radius
+		if retaliating or (near_post and enemy.global_position.distance_squared_to(center) <= ALERT_DISTANCE * ALERT_DISTANCE):
 			enemy.advance(delta, center)
 		elif enemy.engaged:
 			enemy.disengage(delta)

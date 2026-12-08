@@ -17,6 +17,7 @@ enum FlyTier { OFF, FLY, HYPER_FLY }
 const SPEED: float = 178.0
 const RUN_SPEED: float = 265.0
 const WADE_SPEED: float = 115.0
+const CURRENT_SPEED: float = 27.0 # At full flow a wader drifts less than half a tile per second.
 const WALK_ACCELERATION: float = 1030.0
 const WALK_BRAKING: float = 1220.0
 const STRIDE: float = 91.0
@@ -172,6 +173,10 @@ func _physics_process(delta: float) -> void:
 		animated_sprite.rotation = 0.0
 	_play_walk(_roll_direction if rolling else _walking_velocity)
 	velocity += _knockback
+	if wading and not velocity.is_zero_approx() and _stream_current.is_valid():
+		# A planted foot holds. Taking a step exposes the wader to the current.
+		var current: Vector2 = _stream_current.call(global_position)
+		velocity += current * CURRENT_SPEED
 	_knockback = _knockback.move_toward(Vector2.ZERO, 2100.0 * delta)
 	var before := global_position
 	if delta > 0.0:
@@ -434,7 +439,7 @@ func _apply_fly_mode() -> void:
 
 
 func _update_water_pose(delta: float, travel: Vector2) -> void:
-	var depth := 0.30 if _terrain.is_wading() else 0.0
+	var depth := 0.58 if _terrain.surface == BiomeData.Biome.SHALLOW_WATER else 0.30 if _terrain.is_wading() else 0.0
 	if depth <= 0.0 and _immersion <= 0.0:
 		return
 	_immersion = move_toward(_immersion, depth, delta * 1.8)
@@ -450,7 +455,7 @@ func _update_water_pose(delta: float, travel: Vector2) -> void:
 func _draw() -> void:
 	if _immersion > 0.0:
 		var line := Vector2(0, -6)
-		var strength := _immersion / 0.30
+		var strength := minf(1.0, _immersion / 0.30)
 		var moving := _walking_velocity.length_squared() > 16.0 or _roll_left > 0.0
 		for i: int in 2:
 			var age := fmod(_water_phase * 0.8 + i * 0.5, 1.0)
@@ -460,8 +465,10 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO, 20.0 + age * 23.0, 0.2, 2.85, 16, crest, 2.8, true)
 			draw_arc(Vector2.ZERO, 20.0 + age * 23.0, 3.35, 5.85, 16, crest, 2.8, true)
 	else:
-		draw_set_transform(Vector2(0, -9), 0.0, Vector2(1.0, 0.34))
-		draw_circle(Vector2.ZERO, 31.0, Color("#17252970"))
+		draw_set_transform(Vector2(5, -6), 0.0, Vector2(1.0, 0.32))
+		draw_circle(Vector2.ZERO, 28.0, Color("#1725296c"))
+		draw_set_transform(Vector2(0, -6), 0.0, Vector2(1.0, 0.27))
+		draw_circle(Vector2.ZERO, 17.0, Color("#19252085"))
 	draw_set_transform(Vector2.ZERO)
 	if _pulse_left > 0.0:
 		var progress: float = 1.0 - _pulse_left / 0.32

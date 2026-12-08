@@ -1,8 +1,8 @@
 extends Node2D
 
-## World-space silhouettes for the encounter roster. Wolves use the team's two-frame atlas.
+## World-space silhouettes for the encounter roster. Wolf poses share the field cast's pixel scale.
 
-const WOLF_SHEET: Texture2D = preload("res://assets/enemy_sprite.png")
+const FIELD_CAST: Texture2D = preload("res://assets/field_cast.png")
 const INK := Color("#272a35")
 const SHADOW := Color(0.08, 0.08, 0.13, 0.28)
 
@@ -25,13 +25,14 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, absf(step) * -3.0), 0.0, Vector2(face, 1.0) * stretch)
 	match kind:
 		&"wolf", &"arctic_wolf", &"rocky_wolf":
-			var coat := Color.WHITE
-			if kind == &"arctic_wolf":
-				coat = Color(2.9, 3.1, 3.5)
-			elif kind == &"rocky_wolf":
-				coat = Color(1.9, 1.5, 1.1)
-			var frame: int = int(clock * 9.0) % 2 if moving else 0
-			draw_texture_rect_region(WOLF_SHEET, Rect2(-50, -37, 100, 74), Rect2(frame * 128, 28, 128, 100), coat)
+			var coat := Color(1.65, 1.82, 1.96) if kind == &"arctic_wolf" else Color.WHITE
+			if kind == &"rocky_wolf":
+				coat = Color(1.23, 1.09, 0.96)
+			var source := Rect2(192 if tensing else 128, 0, 64, 64)
+			# The crouch drops the muzzle and stretches the forelegs; both poses keep their paws planted.
+			var lift := absf(step) * -2.0 if moving and not tensing else 0.0
+			draw_set_transform(Vector2(0, 22 + lift), 0.0, Vector2(face, 1.0))
+			draw_texture_rect_region(FIELD_CAST, Rect2(-59, -112, 118, 118), source, coat)
 		&"spider", &"arctic_spider", &"rocky_spider": _spider(step)
 		&"marsh_flower": _flower()
 		&"ice_spirit", &"lava_spirit": _spirit()

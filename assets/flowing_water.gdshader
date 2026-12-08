@@ -27,10 +27,15 @@ void fragment() {
 		float crest = sin(drift.y * 0.117 + drift.x * 0.022 + eddy * 9.0 + chop * 1.8);
 		float foam = smoothstep(0.82, 0.995, crest) * smoothstep(0.47, 0.69, eddy + chop * 0.13);
 		vec3 water = COLOR.rgb * (0.79 + 0.29 * eddy + 0.11 * chop);
+		if (surface_kind == 0) {
+			// A cold, quieter channel makes the moving, gravel-lit shallows legible from upstream.
+			water *= vec3(0.72, 0.83, 0.94);
+			foam *= 0.55;
+		}
 		if (surface_kind != 0) {
 			// Mineral shapes under the surface stay still as reflections travel over them.
 			float gravel = texture(grain, p / vec2(102.0, 86.0)).b;
-			water += vec3(0.09, 0.074, 0.045) * smoothstep(0.52, 0.75, gravel);
+			water += vec3(0.12, 0.13, 0.09) * smoothstep(0.47, 0.73, gravel);
 		}
 		COLOR.rgb = water + vec3(0.36, 0.46, 0.43) * foam * (0.56 + float(surface_kind) * 0.11);
 	}

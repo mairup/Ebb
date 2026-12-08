@@ -10,6 +10,8 @@ var world_seed: WorldSeed
 var config: WorldGenConfig
 var chunk_size: int
 var fill_biome: BiomeData.Biome
+var rooms: Array[EncounterRoom] = []
+var _room_terrain: Dictionary[Vector2i, BiomeData.Biome] = {}
 
 var _fields: Dictionary[String, NoiseField] = {}
 var _channel_order: Array[String] = []
@@ -58,6 +60,53 @@ func _init(
 	_habitat.seed = world_seed.noise_seed("habitat")
 	_habitat.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_habitat.frequency = 0.095
+	_layout_rooms()
+
+
+func _layout_rooms() -> void:
+	# River rooms belong to the drainage basin. The branches of winter and quarry
+	# sites sit between watercourses, on firm approaches to the survey stations.
+	_add_ford(0)
+	_add_road_room(&"supply_hut", 0.34)
+	_add_road_room(&"quarry_yard", 0.56)
+	_add_road_room(&"supply_hut", 0.79)
+	_add_ford(1)
+	_add_road_room(&"supply_hut", 1.68)
+	var quarry_first := world_seed.make_rng("winter_work_camps").randi_range(0, 1) == 1
+	_add_road_room(&"quarry_yard" if quarry_first else &"supply_hut", 2.01)
+	_add_road_room(&"supply_hut" if quarry_first else &"quarry_yard", 2.43)
+	_add_road_room(&"quarry_yard", 2.79)
+	_add_road_room(&"supply_hut", 3.04)
+	_add_road_room(&"quarry_yard", 3.32)
+	var rng := world_seed.make_rng("ruined_kiln_site")
+	var variant := rng.randi_range(0, 2)
+	var names := ["Quarry Gate", "Ash Switchback", "Cinder Shelf"]
+	var sites := [3.51, 3.74, 4.02]
+	var x := ExpeditionRoute.SPAWN.x + (float(sites[variant]) + rng.randf_range(-0.02, 0.02)) * ExpeditionRoute.STAGE_SPACING
+	if variant >= 1:
+		_add_road_room(&"quarry_yard", 3.55)
+	if variant == 2:
+		_add_road_room(&"supply_hut", 3.79)
+	var center := Vector2(x, ExpeditionRoute.center_y(x, world_seed.master_seed))
+	rooms.append(EncounterRoom.create(&"ruined_kiln", center, 540, 860, world_seed, rng, names[variant]))
+	for room: EncounterRoom in rooms:
+		room.paint_lanes(_room_terrain, world_seed.master_seed, _sample_landscape)
+
+
+func _add_ford(sector: int) -> void:
+	var center := river_crossing(sector)
+	var rng := world_seed.make_rng("reed_ford_%d" % sector)
+	rooms.append(EncounterRoom.create(&"reed_ford", center, 268.0 if sector == 0 else 480.0, 560.0, world_seed, rng))
+
+
+func _add_road_room(kind: StringName, stage: float) -> void:
+	var rng := world_seed.make_rng("%s_%d" % [kind, roundi(stage * 100)])
+	var x := ExpeditionRoute.SPAWN.x + (stage + rng.randf_range(-0.035, 0.035)) * ExpeditionRoute.STAGE_SPACING
+	if is_equal_approx(stage, 3.32):
+		# A haul yard needs a dry footprint downstream from the regional river.
+		x = maxf(x, river_crossing(3).x + 1170.0)
+	var center := Vector2(x, ExpeditionRoute.center_y(x, world_seed.master_seed))
+	rooms.append(EncounterRoom.create(kind, center, rng.randf_range(500, 610), rng.randf_range(550, 690), world_seed, rng))
 
 
 ## Converts a local pixel position in the tile grid to an integer tile coordinate.
@@ -278,6 +327,12 @@ func river_current(at: Vector2) -> Vector2:
 ## Carves a dry winding trail into the streamed terrain. Each sector has a different
 ## geological formation along its approach, with noise breaking up its edges.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
+	if _room_terrain.has(tile_coord):
+		return _room_terrain[tile_coord]
+	return _sample_landscape(tile_coord)
+
+
+func _sample_landscape(tile_coord: Vector2i) -> BiomeData.Biome:
 	var at: Vector2 = (Vector2(tile_coord) + Vector2(0.5, 0.5)) * ExpeditionRoute.TILE_SIZE
 	var region: int = ExpeditionRoute.region_at(at, world_seed.master_seed)
 	var offset: float = at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed)

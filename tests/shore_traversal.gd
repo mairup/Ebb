@@ -27,7 +27,8 @@ func _run() -> void:
 	Input.action_release("down")
 	Input.action_press("right")
 	await _ticks(45)
-	_check(player.get_status_text().contains("Wading") and is_equal_approx(player.velocity.length(), ExpeditionPlayer.WADE_SPEED), "shallows slow a held run")
+	var downstream_pace := ExpeditionPlayer.WADE_SPEED + ExpeditionPlayer.CURRENT_SPEED
+	_check(player.get_status_text().contains("Wading") and is_equal_approx(player.velocity.length(), downstream_pace), "the current carries a wading runner downstream")
 	_check(player.animated_sprite.position.y > -59.0, "wading visibly submerges the lower body")
 	_check(player._wake_current == Vector2.RIGHT, "the current carries the wake downstream")
 	var hp_before := player.hp

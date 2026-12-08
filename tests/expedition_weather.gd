@@ -100,8 +100,70 @@ func _run() -> void:
 	player.region = 3
 	rocks._physics_process(LavaRockfall.WARNING_TIME)
 	_check(not rocks.visible and not player.rock_ward and player.hp == hp, "leaving Lava ends both rock and ward")
+	_check_kilns(world, player, camera)
 	print("Biome weather and food checks finished with %d failures." % failures)
 	quit(1 if failures else 0)
+
+
+func _check_kilns(world: Node2D, player: ExpeditionPlayer, camera: Camera2D) -> void:
+	var approaches: Dictionary[String, bool] = {}
+	var sides: Dictionary[int, bool] = {}
+	camera.position = Vector2(0, -49)
+	camera.position_smoothing_enabled = true
+	for seed_value: int in [0, 2, 3, 6, 12, 14]:
+		var seed_data := WorldSeed.new(seed_value)
+		var kiln: EncounterRoom = ChunkGenerator.new(seed_data).rooms.back()
+		approaches[kiln.approach_name] = true
+		sides[kiln.safe_side] = true
+		var atmosphere := TrailAtmosphere.new()
+		world.add_child(atmosphere)
+		atmosphere.setup(player, camera, seed_data)
+		atmosphere.set_kiln(kiln)
+		var fixed := atmosphere.kiln_fall
+		var ambient := atmosphere._rocks
+		var hp := player.hp
+		for end: Vector2 in [kiln.entrance, kiln.exit]:
+			var heading := Vector2.LEFT if end == kiln.entrance else Vector2.RIGHT
+			player.global_position = end + heading * 1600.0
+			player.region = 4
+			atmosphere.under_roof = false
+			ambient._physics_process(3.0)
+			fixed._physics_process(0.1)
+			_check(ambient.visible and not fixed.visible, "ambient lava rockfall resumes outside the kiln, seed %d" % seed_value)
+			player.global_position = end + heading * 240.0
+			player.region = ExpeditionRoute.region_at(player.global_position, seed_value)
+			ambient._physics_process(0.2)
+			fixed._physics_process(0.2)
+			_check(fixed.visible and not ambient.visible, "the preview starts and cancels any incoming ambient strike before the junction, seed %d" % seed_value)
+			for vertex: Vector2 in kiln.safe_path:
+				player.global_position = vertex
+				player.region = ExpeditionRoute.region_at(vertex, seed_value)
+				ambient._physics_process(6.0)
+				_check(not ambient.visible, "the marked siding stays clear of ambient stones, seed %d" % seed_value)
+			# The far edge under the roof needs the widest view of the crossing.
+			player.global_position = kiln.shelter + Vector2(heading.x * 80.0, kiln.safe_side * 55.0)
+			player.region = ExpeditionRoute.region_at(player.global_position, seed_value)
+			atmosphere.under_roof = true
+			fixed._physics_process(LavaRockfall.WARNING_TIME)
+			fixed._physics_process(LavaRockfall.DUST_TIME)
+			fixed._physics_process(3.0)
+			_check(fixed.visible and fixed._warning_left > 0.0 and fixed.global_position == kiln.hazard, "the fixed shadow repeats while the survivor waits under the roof, seed %d" % seed_value)
+			for tick: int in 120:
+				atmosphere._process(1.0 / 60.0)
+			camera.reset_smoothing()
+			camera.force_update_scroll()
+			var extent := camera.get_viewport_rect().size / camera.zoom
+			var view := Rect2(camera.get_screen_center_position() - extent * 0.5, extent)
+			var footprint := LavaRockfall.FOOTPRINT * fixed.scale
+			var survivor_visible := view.has_point(player.global_position + Vector2.UP * 110.0) and view.has_point(player.global_position)
+			_check(survivor_visible and view.encloses(Rect2(kiln.hazard - footprint, 2.0 * footprint)), "the survivor and fixed shadow are both on screen under cover, seed %d" % seed_value)
+			fixed._physics_process(LavaRockfall.WARNING_TIME)
+			_check(fixed._dust_left > 0.0 and player.hp == hp, "the fixed impact completes safely while under cover, seed %d" % seed_value)
+		atmosphere.under_roof = false
+		atmosphere._process(5.0)
+		_check(camera.offset.is_zero_approx(), "leaving the shelter restores the normal view")
+		atmosphere.free()
+	_check(approaches.size() == 3 and sides.size() == 2, "weather coverage includes all three kiln sites and both siding directions")
 
 
 func _eat(player: ExpeditionPlayer, kind: StringName) -> void:

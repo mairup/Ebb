@@ -28,6 +28,8 @@ var combat := ExpeditionCombat.new()
 var hud := ExpeditionHUD.new()
 var sound := TrailAudio.new()
 var atmosphere := TrailAtmosphere.new()
+var field := ExpeditionField.new()
+var _kiln: EncounterRoom
 var _stones: Array[TrailLandmark] = []
 var _caches: Array[TrailLandmark] = []
 var _guide: TrailLandmark
@@ -79,25 +81,52 @@ func _ready() -> void:
 
 
 func _populate() -> void:
+	add_child(field)
+	field.setup(world)
+	_kiln = world.generator.rooms.back()
+	atmosphere.set_kiln(_kiln)
 	var survey_line := SurveyLine.new()
 	add_child(survey_line)
-	survey_line.setup(world.seed_value)
-	_guide = _landmark(TrailLandmark.Kind.GUIDE, player.global_position + Vector2(108, -40))
-	_case = _landmark(TrailLandmark.Kind.FIELD_CASE, _trail_position(0, 0.17, 35))
-	_receiver = _landmark(TrailLandmark.Kind.RECEIVER, _trail_position(0, 0.38, -40))
+	survey_line.setup(world.seed_value, world.generator.rooms)
+	_guide = _landmark(TrailLandmark.Kind.GUIDE, player.global_position + Vector2(-72, -45))
+	var report_x := world.generator.rooms[0].exit.x + 125.0
+	_case = _landmark(TrailLandmark.Kind.FIELD_CASE, Vector2(report_x, ExpeditionRoute.center_y(report_x, world.seed_value) + 32.0))
+	_receiver = _landmark(TrailLandmark.Kind.RECEIVER, _trail_position(1, -0.26, -40))
 	for stage: int in range(1, 4):
 		var stone := _landmark(TrailLandmark.Kind.STONE, ExpeditionRoute.point(stage, world.seed_value))
 		stone.number = stage
 		_stones.append(stone)
 	_medic = _landmark(TrailLandmark.Kind.MEDIC, _trail_position(2, -0.22, 50))
-	_remains = _landmark(TrailLandmark.Kind.REMAINS, _trail_position(4, _encounter_rng.randf_range(-0.25, -0.02), _encounter_rng.randf_range(-44, 44)))
+	_remains = _landmark(TrailLandmark.Kind.REMAINS, _kiln.exit)
+	for room: EncounterRoom in world.generator.rooms:
+		var foe: StringName
+		match room.kind:
+			&"reed_ford": foe = &"wolf" if room == world.generator.rooms.front() else &"marsh_flower"
+			&"supply_hut": foe = &"dwarf_thief"
+			&"quarry_yard":
+				foe = &"rock_beetle"
+				# The abandoned trolley has a ward for the kiln. The beetle patrols it.
+				var cart := room.hazard.move_toward(room.exit, 82.0)
+				player.inventory.spawn_pickup(&"dragon_fruit", cart)
+			_: continue
+		combat.spawn_enemy(foe, room.guard_post - ExpeditionCombat.Enemy.FOOT_OFFSET, 255.0)
 	for entry: Array in ENCOUNTERS:
 		var at := _trail_position(entry[0], entry[1], entry[2])
 		at += Vector2(_encounter_rng.randf_range(-100, 100), _encounter_rng.randf_range(-65, 65))
-		combat.spawn_enemy(entry[3], at)
+		if not _near_room(at, 600.0) and at.x < _kiln.entrance.x:
+			combat.spawn_enemy(entry[3], at)
 	for entry: Array in SUPPLIES:
-		player.inventory.spawn_pickup(entry[3], _trail_position(entry[0], entry[1], entry[2]))
+		var at := _trail_position(entry[0], entry[1], entry[2])
+		if not _near_room(at, 60.0) and at.x < _kiln.entrance.x:
+			player.inventory.spawn_pickup(entry[3], at)
 	_place_caches()
+
+
+func _near_room(at: Vector2, margin: float) -> bool:
+	for room: EncounterRoom in world.generator.rooms:
+		if room.bounds.grow(margin).has_point(at):
+			return true
+	return false
 
 
 func _place_caches() -> void:
@@ -114,7 +143,8 @@ func _place_caches() -> void:
 		if world.sample_surface(at) in BiomeData.WET or world.sample_surface(at) == BiomeData.Biome.MOLTEN:
 			at = station + Vector2(0, 100)
 		_caches.append(_landmark(TrailLandmark.Kind.CACHE, at))
-		combat.spawn_enemy(&"dwarf_thief", at + Vector2(40, side * 155))
+		if not _near_room(at, 300.0):
+			combat.spawn_enemy(&"dwarf_thief", at + Vector2(40, side * 155), 300.0)
 
 
 func _landmark(kind: TrailLandmark.Kind, at: Vector2) -> TrailLandmark:
@@ -141,7 +171,7 @@ func _trail_position(stage: int, fraction: float, side: float) -> Vector2:
 func _physics_process(delta: float) -> void:
 	_time += delta
 	player.region = ExpeditionRoute.region_at(player.global_position, world.seed_value)
-	if not combat.encounters_awake and player.position.distance_to(_guide.position) > 690.0:
+	if not combat.encounters_awake and player.position.distance_to(ExpeditionRoute.SPAWN) > 225.0:
 		combat.encounters_awake = true
 	if _last_hp - player.hp >= 4.0:
 		hud.damage_flash = 1.0
@@ -160,8 +190,14 @@ func _update_hud() -> void:
 	hud.kills = _kills
 	hud.status = player.get_status_text()
 	hud.mission = "Find your missing arm"
+	hud.field_sign = field.arrival_hint(player.position)
 	var shelter := _local_shelter()
-	atmosphere.under_roof = shelter != null
+	atmosphere.under_roof = shelter != null or field.is_sheltered(player.position)
+	hud.sheltered = atmosphere.under_roof
+	var store := field.room_at_store(player.position)
+	if store != null:
+		hud.prompt = "E   ·   Take rations from the locker" if field.supplies_left(store) > 0 else "Locker empty"
+		return
 	if shelter != null and not shelter.searched:
 		hud.prompt = "E   ·   Search the abandoned shelter"
 		return
@@ -174,7 +210,7 @@ func _update_hud() -> void:
 		TrailLandmark.Kind.MEDIC: hud.prompt = "E   ·   Talk to Ivo"
 		TrailLandmark.Kind.FIELD_CASE: hud.prompt = "E   ·   Read the field report"
 		TrailLandmark.Kind.RECEIVER: hud.prompt = "E   ·   Tune the field receiver"
-		TrailLandmark.Kind.REMAINS: hud.prompt = "E   ·   Examine the torn sleeve"
+		TrailLandmark.Kind.REMAINS: hud.prompt = "E   ·   Free your arm from the winch"
 		TrailLandmark.Kind.CACHE: hud.prompt = "E   ·   Open field cache"
 		TrailLandmark.Kind.STONE: hud.prompt = "E   ·   Light the " + STONE_NAMES[near.number - 1]
 
@@ -189,6 +225,8 @@ func _nearby() -> TrailLandmark:
 		if landmark.lit and landmark.kind in [TrailLandmark.Kind.STONE, TrailLandmark.Kind.CACHE]:
 			continue
 		var distance := player.global_position.distance_squared_to(landmark.global_position)
+		if landmark == _remains and distance > 85.0 * 85.0:
+			continue
 		if distance < closest:
 			nearest = landmark
 			closest = distance
@@ -197,7 +235,7 @@ func _nearby() -> TrailLandmark:
 
 func _load_shelter(coord: Vector2i) -> void:
 	var site := SurveyShelter.site_for(world, coord)
-	if not site.is_finite():
+	if not site.is_finite() or _near_room(site, 110.0):
 		return
 	var shelter := SurveyShelter.new()
 	shelter.position = to_local(site)
@@ -242,6 +280,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func interact() -> void:
 	if hud.screen != ExpeditionHUD.Screen.PLAY:
 		return
+	var store := field.room_at_store(player.position)
+	if store != null:
+		if field.supplies_left(store) > 0:
+			hud.notify(field.take_provisions(store, player.inventory))
+			_update_hud()
+		return
 	var shelter := _local_shelter()
 	if shelter != null and not shelter.searched:
 		_take_provisions(shelter)
@@ -252,21 +296,23 @@ func interact() -> void:
 		return
 	match near.kind:
 		TrailLandmark.Kind.GUIDE:
-			_record("Mara saw the animal go east. The orange tags belong to surveyors.")
-			_dialogue("Mara", "I bandaged what was left of your arm. The animal ran east with the rest, past the orange survey tags. I lost its tracks in the reeds. Those pale ridges in the river are shallow enough to cross.")
+			_record("Mara follows orange ropes to shelter. Pale gravel under water means I can wade.")
+			_dialogue("Mara", "The animal went east with your arm. See the pale gravel? You can wade there. When the road forks, follow the orange tags for shelter. Both trails meet again on the far side.")
 		TrailLandmark.Kind.FIELD_CASE:
-			_record("A surveyor sketched drag marks leading from the frost line toward the quarry.")
-			_dialogue("Field report", "Rain has blurred the date. Someone drew a three-toed print, then a line from the snow to a black quarry. A scrap of your coat is pressed between the pages.")
+			_record("The field report shows a ruined kiln with a broken winch. Bandage scraps snagged on its cable.")
+			_dialogue("Field report", "A surveyor sketched a sheared winch on a brick kiln. The cable runs down the approach. Several strands caught in it match the cloth on your shoulder.")
 		TrailLandmark.Kind.RECEIVER:
 			_light(near)
-			_record("The last radio call described a torn sleeve by a kiln in the ash.")
-			_dialogue("Field receiver", "An old transmission repeats through the static. “Something came out of the quarry. Left a sleeve caught on the broken winch at the kiln.”")
+			var side := "north" if _kiln.exit.y < ExpeditionRoute.center_y(_kiln.exit.x, world.seed_value) else "south"
+			var bearing := "%s, %s of the survey road" % [_kiln.approach_name, side]
+			_record("The radio places the kiln at " + bearing + ". Follow the frayed cable off the road.")
+			_dialogue("Field receiver", "The last call repeats. “Winch crew, last sighting at %s. Follow the frayed cable. There's a sleeve still hanging off the drum.”" % bearing)
 		TrailLandmark.Kind.MEDIC:
 			if not _medic_supplied:
 				_medic_supplied = true
 				player.inventory.spawn_pickup(&"fresh_meat", near.position + Vector2(66, 24))
-			_record("Ivo saw blood on the quarry road. He left meat by his lamp.")
-			_dialogue("Ivo", "That bandage is mine. So was the one caught on the quarry road. If you're following that trail, watch the shadows on the ash. A widening circle means a rock is about to fall.")
+			_record("Ivo watches the shadows on the kiln floor. Cross after the rock lands, or take the covered siding.")
+			_dialogue("Ivo", "Hear the stone roll off the kiln roof? It lands in the same cut. Watch the shadow, wait for the dust, then cross. The crew used the covered siding to carry patients. Take some meat for the bleeding.")
 		TrailLandmark.Kind.CACHE:
 			_light(near)
 			player.inventory.spawn_pickup(&"fresh_meat", near.position + Vector2(-40, 35))

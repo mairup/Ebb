@@ -8,6 +8,8 @@ const INK := Color("#202b2b")
 const STONE := Color("#697473")
 const LIGHT := Color("#b2b5a2")
 const EMBER := Color("#ffb76b")
+const FIELD_CAST: Texture2D = preload("res://assets/field_cast.png")
+const FIELD_EQUIPMENT: Texture2D = preload("res://assets/field_equipment.png")
 var kind: Kind = Kind.STONE
 var lit: bool = false
 var phase: float = 0.0
@@ -17,6 +19,7 @@ var signal_lamp: PointLight2D
 
 func _ready() -> void:
 	z_index = 4
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _process(delta: float) -> void:
@@ -27,7 +30,8 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	draw_set_transform(Vector2(0, 3), 0.0, Vector2(1.0, 0.28))
-	draw_circle(Vector2.ZERO, 59 if kind == Kind.REMAINS else 43, Color(0.06, 0.09, 0.10, 0.32))
+	var size := 59 if kind == Kind.REMAINS else 29 if kind in [Kind.GUIDE, Kind.MEDIC] else 43
+	draw_circle(Vector2.ZERO, size, Color(0.06, 0.09, 0.10, 0.32))
 	draw_set_transform(Vector2.ZERO)
 	if kind == Kind.REMAINS:
 		_draw_kiln()
@@ -67,28 +71,17 @@ func _draw() -> void:
 		draw_line(Vector2(x - 1, -28), Vector2(x, -21), LIGHT, 1.8)
 
 
-## An abandoned loading crane is visible above the slag. The cuff is the same ochre as the field report.
+## The iron hook holds the torn cuff within reach of the final interaction.
 func _draw_kiln() -> void:
-	var soot := Color("#272626")
-	var iron := Color("#74635a")
-	draw_colored_polygon(PackedVector2Array([Vector2(-99, 4), Vector2(-85, -30), Vector2(-39, -42), Vector2(18, -34), Vector2(82, -17), Vector2(110, 8), Vector2(45, 19), Vector2(-74, 15)]), soot)
+	draw_texture_rect_region(FIELD_EQUIPMENT, Rect2(-215, -205, 250, 225), Rect2(384, 0, 128, 128))
+	var cloth := PackedVector2Array([Vector2(12, -55), Vector2(25, -57), Vector2(30, -50), Vector2(23, -38), Vector2(14, -25), Vector2(7, -18), Vector2(-2, -22), Vector2(6, -34)])
+	draw_colored_polygon(cloth, Color("#583d35"))
+	draw_colored_polygon(PackedVector2Array([Vector2(13, -54), Vector2(25, -54), Vector2(26, -48), Vector2(19, -38), Vector2(8, -24), Vector2(1, -24), Vector2(10, -38)]), Color("#b07e5d"))
 	for i: int in 3:
-		for j: int in 4:
-			var brick := Rect2(-72 + j * 31 + (i % 2) * 7, -22 - i * 13, 30, 12)
-			draw_rect(brick, Color("#6a5044") if (j + i) % 3 == 0 else Color("#4c403b"))
-	draw_line(Vector2(-48, -12), Vector2(-55, -129), soot, 16)
-	draw_line(Vector2(-56, -125), Vector2(43, -101), iron, 9)
-	draw_line(Vector2(-49, -74), Vector2(15, -107), soot, 6)
-	draw_line(Vector2(38, -100), Vector2(28, -50), Color("#aaa69a"), 2)
-	draw_arc(Vector2(28, -48), 6, 0.1, 2.8, 8, iron, 3)
-	var sleeve := PackedVector2Array([Vector2(-4, -15), Vector2(13, -31), Vector2(25, -46), Vector2(41, -38), Vector2(34, -22), Vector2(17, -10), Vector2(2, -7)])
-	draw_colored_polygon(sleeve, Color("#bf975e"))
-	for i: int in 3:
-		draw_line(Vector2(20 - i * 5, -31 + i * 5), Vector2(31 - i * 5, -25 + i * 5), Color("#e6d9b8"), 4)
-	draw_line(Vector2(-2, -12), Vector2(-17, -9), Color("#ba8b73"), 7)
+		draw_line(Vector2(12 - i * 3, -43 + i * 5), Vector2(23 - i * 3, -38 + i * 4), Color("#e7d8b5"), 4)
+	draw_line(Vector2(4, -23), Vector2(-9, -15), Color("#c59b7f"), 7)
 	for i: int in 4:
-		draw_line(Vector2(-14, -12 + i * 2), Vector2(-22 + absi(i - 1) * 2, -14 + i * 3), Color("#d5aa8b"), 2)
-
+		draw_line(Vector2(-9, -18 + i * 2), Vector2(-18 + absi(i - 1) * 2, -16 + i * 3), Color("#cdab90"), 2)
 
 func _draw_case() -> void:
 	# The survey satchel is propped against a snapped, orange-tagged line stake.
@@ -133,20 +126,9 @@ func _draw_receiver() -> void:
 
 
 func _draw_traveler() -> void:
-	var cloth := Color("#b77349") if kind == Kind.GUIDE else Color("#758e94")
-	var trim := Color("#d6be86") if kind == Kind.GUIDE else Color("#b9d1c6")
-	draw_line(Vector2(-9, -28), Vector2(-12, -3), INK, 10)
-	draw_line(Vector2(9, -28), Vector2(13, -3), INK, 10)
-	draw_colored_polygon(PackedVector2Array([Vector2(-12, -63), Vector2(12, -64), Vector2(24, -39), Vector2(20, -32), Vector2(15, -34), Vector2(17, -19), Vector2(-20, -20), Vector2(-17, -38), Vector2(-24, -32), Vector2(-26, -40)]), INK)
-	draw_colored_polygon(PackedVector2Array([Vector2(-10, -60), Vector2(9, -61), Vector2(18, -40), Vector2(11, -42), Vector2(13, -25), Vector2(-14, -25), Vector2(-11, -41), Vector2(-19, -36)]), cloth)
-	draw_line(Vector2(-10, -56), Vector2(12, -35), trim, 4)
-	draw_circle(Vector2(0, -72), 18, INK)
-	draw_circle(Vector2(0, -71), 14, Color("#dfb78c"))
-	draw_circle(Vector2(5, -71), 2.3, INK)
-	draw_colored_polygon(PackedVector2Array([Vector2(-24, -75), Vector2(-15, -81), Vector2(-8, -94), Vector2(10, -93), Vector2(16, -80), Vector2(25, -77), Vector2(17, -73)]), INK)
-	draw_line(Vector2(-12, -81), Vector2(13, -80), trim, 3)
-	var pole_x := 27.0
-	draw_line(Vector2(pole_x, -66), Vector2(pole_x - 2, 0), INK, 4)
-	var lamp := Vector2(pole_x + 6, -51 + sin(phase) * 1.2)
-	draw_circle(lamp, 10, Color(EMBER, 0.2))
-	draw_rect(Rect2(lamp - Vector2(4, 6), Vector2(8, 12)), EMBER)
+	var guide := kind == Kind.GUIDE
+	var frame := Rect2(0 if guide else 64, 0, 64, 64)
+	draw_texture_rect_region(FIELD_CAST, Rect2(-62, -118, 124, 124), frame)
+	if guide:
+		var lamp := Vector2(26, -29)
+		draw_circle(lamp, 12.0 + 1.0 * sin(phase), Color("#ffd17b16"))

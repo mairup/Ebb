@@ -14,6 +14,8 @@ const ERUPTION_RADIUS := 88.0 # A walking player can clear this circle mid-windu
 
 var kind: StringName
 var home: Vector2
+## Guards only leave their post for targets in the exposed lane.
+var guard_radius: float = INF
 var health: float
 var max_health: float
 var hit_radius: float = 32.0

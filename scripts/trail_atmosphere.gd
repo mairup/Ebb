@@ -8,13 +8,18 @@ const WEATHER_SHADER := preload("res://assets/trail_weather.gdshader")
 const AMBIENT := [Color("#c1c9c0"), Color("#9cb7a9"), Color("#b7c8d3"), Color("#b9b6b0"), Color("#c5afa6")]
 const WEATHER := [Vector3.ZERO, Vector3.RIGHT, Vector3.UP, Vector3.ZERO, Vector3.BACK]
 const FOG_PERIOD: float = 23.0 # Long enough for a clear crossing between dense banks.
+const KILN_PREVIEW_MARGIN := 256.0 # About one second at a run before entering the room.
 var under_roof: bool = false:
 	set(value):
 		under_roof = value
 		if _rocks != null:
 			_rocks.under_roof = value
+		if kiln_fall != null:
+			kiln_fall.under_roof = value
 var _ambient := CanvasModulate.new()
 var _rocks: LavaRockfall
+var kiln_fall: LavaRockfall
+var _kiln: EncounterRoom
 var _material := ShaderMaterial.new()
 var _lamp_texture := GradientTexture2D.new()
 var _weather: Vector3 = Vector3.ZERO
@@ -56,6 +61,20 @@ func setup(player: ExpeditionPlayer, camera: Camera2D, world_seed: WorldSeed) ->
 	weather_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
+## The roof sheds stones onto one crossing. Players can observe a complete cycle from shelter.
+func set_kiln(room: EncounterRoom) -> void:
+	_kiln = room
+	_rocks.kiln_area = room.bounds.grow(KILN_PREVIEW_MARGIN)
+	kiln_fall = LavaRockfall.new()
+	kiln_fall.kiln_area = _rocks.kiln_area
+	kiln_fall.fixed_site = room.hazard
+	kiln_fall.under_roof = under_roof
+	kiln_fall.scale = Vector2(1.7, 1.55)
+	kiln_fall.rock_landed.connect(rock_landed.emit)
+	add_child(kiln_fall)
+	kiln_fall.setup(_player, null)
+
+
 func add_lamp(holder: Node2D, offset: Vector2, radius_scale: float, color: Color, strength: float) -> PointLight2D:
 	var light := PointLight2D.new()
 	light.texture = _lamp_texture
@@ -72,6 +91,12 @@ func _process(delta: float) -> void:
 		return
 	var region := _player.region
 	var ease := 1.0 - exp(-1.6 * delta)
+	# The siding is beyond half a screen vertically. Ease the view toward the crossing.
+	var look := Vector2.ZERO
+	if under_roof and _kiln != null and _kiln.bounds.has_point(_player.global_position):
+		look = (_kiln.hazard - _camera.global_position) * 0.5
+	if not _camera.offset.is_equal_approx(look):
+		_camera.offset = _camera.offset.lerp(look, 1.0 - exp(-4.0 * delta))
 	_ambient.color = _ambient.color.lerp(AMBIENT[region], ease)
 	var weather_target: Vector3 = WEATHER[region]
 	if under_roof:

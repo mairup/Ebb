@@ -11,6 +11,8 @@ const ROCK_DAMAGE: float = 13.0
 const OUTLINE := Color("#392f30")
 
 var under_roof: bool = false
+var fixed_site := Vector2.INF
+var kiln_area: Rect2
 var _player: ExpeditionPlayer
 var _rng: RandomNumberGenerator
 var _warning_left: float = 0.0
@@ -29,19 +31,23 @@ func setup(player: ExpeditionPlayer, rng: RandomNumberGenerator) -> void:
 func _physics_process(delta: float) -> void:
 	if _player == null:
 		return
-	if under_roof or _player.region != 4 or _player.hp <= 0.0 or _player.fly_mode:
+	var staged := fixed_site.is_finite()
+	var inside_kiln := kiln_area.has_point(_player.global_position)
+	var active := inside_kiln if staged else _player.region == 4 and not under_roof and not inside_kiln
+	if not active or _player.hp <= 0.0 or _player.fly_mode:
 		_warning_left = 0.0
 		_dust_left = 0.0
-		_wait_left = 2.8
+		_wait_left = 0.15 if staged else 2.8
 		hide()
 		return
 	if _warning_left > 0.0:
 		_warning_left = maxf(0.0, _warning_left - delta)
 		if _warning_left <= 0.0:
 			_dust_left = DUST_TIME
-			rock_landed.emit(global_position, FOOTPRINT, ROCK_DAMAGE)
-			var offset := (_player.global_position - global_position) / FOOTPRINT
-			if offset.length_squared() <= 1.0:
+			var footprint := FOOTPRINT * scale
+			rock_landed.emit(global_position, footprint, ROCK_DAMAGE)
+			var offset := (_player.global_position - global_position) / footprint
+			if not under_roof and offset.length_squared() <= 1.0:
 				_player.take_rock_hit(ROCK_DAMAGE)
 		queue_redraw()
 	elif _dust_left > 0.0:
@@ -53,10 +59,13 @@ func _physics_process(delta: float) -> void:
 		_wait_left -= delta
 		if _wait_left <= 0.0:
 			# The landing site stays fixed from the moment its shadow appears.
-			var scatter := Vector2.RIGHT.rotated(_rng.randf_range(0.0, TAU)) * _rng.randf_range(0.0, 29.0)
-			global_position = _player.global_position + _player.velocity.limit_length(180.0) * 0.34 + scatter
+			if staged:
+				global_position = fixed_site
+			else:
+				var scatter := Vector2.RIGHT.rotated(_rng.randf_range(0.0, TAU)) * _rng.randf_range(0.0, 29.0)
+				global_position = _player.global_position + _player.velocity.limit_length(180.0) * 0.34 + scatter
 			_warning_left = WARNING_TIME
-			_wait_left = _rng.randf_range(3.4, 5.9)
+			_wait_left = 2.25 if staged else _rng.randf_range(3.4, 5.9)
 			show()
 			queue_redraw()
 

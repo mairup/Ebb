@@ -9,8 +9,8 @@ const RUINS: Texture2D = preload("res://assets/trail_ruins.png")
 const FRAME := Vector2(48, 64)
 const FEET := Vector2(24, 58)
 const RUIN_FRAME := Vector2(192, 144)
-# Set pieces sit beside the guide, the lock, medic, quarry and kiln.
-const STATION_OFFSETS := [-285.0, -265.0, -650.0, -260.0, -320.0]
+# The kiln itself belongs to the selected encounter site.
+const STATION_OFFSETS := [-285.0, -265.0, -650.0, -260.0]
 
 var _sources: Array[Rect2] = []
 var _destinations: Array[Rect2] = []
@@ -34,7 +34,7 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 	var chunk_bounds := Rect2(position, Vector2.ONE * _chunk_edge)
 	_place_road_traces(chunk_bounds, generator)
 	var footprints: Array[Rect2] = []
-	for stage: int in 5:
+	for stage: int in STATION_OFFSETS.size():
 		var station_x: float = ExpeditionRoute.point(stage, seed_value).x + STATION_OFFSETS[stage]
 		var at := Vector2(station_x, ExpeditionRoute.center_y(station_x, seed_value) - 117.0)
 		var footprint := Rect2(at - Vector2(210, 230), Vector2(420, 265))

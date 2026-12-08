@@ -13,9 +13,11 @@ Art, music and sound effects created for this project are licensed under
 <https://creativecommons.org/licenses/by-sa/4.0/>) unless stated otherwise in
 the asset's own folder/README.
 
-The expedition uses Ebb's original player, wolf and terrain artwork.
-The title landscape, painted ground textures, and field journal portraits and
-equipment stills were generated with OpenAI image generation for this playtest.
+The expedition uses Ebb's terrain artwork. The survivor, Mara, Ivo, wolf and
+survey equipment were created for Ebb using OpenAI image generation. Their
+gameplay sprites were assembled at pixel scale with custom bandages, equipment,
+animation and foot placement. The title landscape, painted ground textures,
+field journal portraits and equipment stills also use OpenAI image generation.
 
 ## Third-party assets
 

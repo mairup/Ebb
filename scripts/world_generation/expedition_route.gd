@@ -5,7 +5,9 @@ extends RefCounted
 ## sample these same positions, including when a previous run seed is replayed.
 
 const SPAWN := Vector2(158.0, 120.0)
-const STAGE_SPACING: float = 2880.0
+# A 10,600 px leg gave a 4m20 survey. Longer legs and room sidings leave time
+# to read the country and put the marked expedition near the six-minute target.
+const STAGE_SPACING: float = 14100.0
 const TILE_SIZE: int = 64
 
 

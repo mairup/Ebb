@@ -35,6 +35,8 @@ var visited_regions: int = 0
 var stones: int = 0
 var mission: String = "Find your lost arm"
 var prompt: String = ""
+var field_sign: String = ""
+var sheltered: bool = false
 var status: String = ""
 var elapsed: float = 0.0
 var kills: int = 0
@@ -43,6 +45,7 @@ var damage_flash: float = 0.0
 var journal_notes := PackedStringArray()
 var _message: String = ""
 var _message_time: float = 0.0
+var _recovery_time: float = 0.0
 var _speaker: String = ""
 var _lines: String = ""
 var _portrait: Texture2D
@@ -140,6 +143,8 @@ func _layout() -> void:
 
 func show_screen(next: Screen) -> void:
 	screen = next
+	if next == Screen.VICTORY:
+		_recovery_time = 0.0
 	_cover.visible = screen in [Screen.TITLE, Screen.VICTORY, Screen.DEFEAT]
 	_notes.visible = screen == Screen.PAUSE
 	_button.visible = screen != Screen.PLAY
@@ -202,6 +207,8 @@ func _process(delta: float) -> void:
 	if screen == Screen.PLAY:
 		_message_time = maxf(0, _message_time - delta)
 		damage_flash = maxf(0, damage_flash - delta * 2.8)
+	elif screen == Screen.VICTORY:
+		_recovery_time = minf(1.6, _recovery_time + delta)
 	queue_redraw()
 
 
@@ -231,14 +238,20 @@ func _draw_cover() -> void:
 		Screen.VICTORY:
 			title = "Arm recovered"
 			rubric = "EXPEDITION COMPLETE"
-			copy = "At last, your other hand is within reach.\n" + _stats()
+			copy = "The cable goes slack. You wrap the sleeve and feel your pulse settle.\n" + _stats()
 			title_size = 114
 		Screen.DEFEAT:
 			title = "Bled dry"
 			rubric = "EXPEDITION ENDED"
 			copy = "Your search ended in " + REGIONS[region] + ".\n" + _stats()
 			title_size = 131
-	draw_rect(Rect2(128, 259, 49, 5), RED)
+	if screen == Screen.VICTORY:
+		# Two short beats settle into a steady trace on the field record.
+		var beat := PackedVector2Array([Vector2(128, 259), Vector2(163, 259), Vector2(171, 254), Vector2(179, 263), Vector2(187, 237), Vector2(194, 273), Vector2(203, 259), Vector2(248, 259), Vector2(256, 254), Vector2(264, 262), Vector2(271, 243), Vector2(279, 268), Vector2(287, 259), Vector2(349, 259)])
+		var count := clampi(2 + floori(_recovery_time / 1.6 * (beat.size() - 2)), 2, beat.size())
+		draw_polyline(beat.slice(0, count), GREEN, 4)
+	else:
+		draw_rect(Rect2(128, 259, 49, 5), RED)
 	_label(rubric, Vector2(128, 314), 25, GREEN, _mono)
 	_label(title, Vector2(122, 551) + Vector2(4, 5), title_size, Color("#6a3027"), _serif)
 	_label(title, Vector2(122, 551), title_size, PAPER, _serif)
@@ -257,8 +270,9 @@ func _draw_cover() -> void:
 func _draw_play() -> void:
 	var vital := _health_color()
 	_plate(Rect2(36, 34, 366, 135))
+	draw_rect(Rect2(36, 34, 5, 135), vital)
 	_label("CONDITION", Vector2(58, 67), 20, MUTE, _mono)
-	_label("%d / %d" % [ceili(hp), int(max_hp)], Vector2(243, 67), 23, PAPER, _mono)
+	_label("%d / %d" % [ceili(hp), int(max_hp)], Vector2(243, 69), 27, PAPER, _mono)
 	var display := Rect2(57, 84, 184, 61)
 	draw_rect(display, Color("#17221d"))
 	for i: int in range(1, 8):
@@ -266,7 +280,9 @@ func _draw_play() -> void:
 	for i: int in range(1, 4):
 		draw_line(display.position + Vector2(0, i * 15), display.position + Vector2(184, i * 15), Color("#29362d"), 1)
 	_ecg(display, vital)
-	_label(_condition(), Vector2(252, 127), 26, vital, _mono)
+	_label(_condition(), Vector2(252, 114), 25, vital, _mono)
+	draw_rect(Rect2(252, 129, 128, 6), OLIVE)
+	draw_rect(Rect2(252, 129, 128 * clampf(hp / max_hp, 0, 1), 6), vital)
 	if not status.is_empty():
 		_tag(status, Vector2(36, 182), GREEN)
 	_plate(Rect2(1358, 34, 526, 99))
@@ -278,15 +294,22 @@ func _draw_play() -> void:
 	_label("Field journal", Vector2(101, 1022), 22, PAPER, _mono)
 	if _message_time > 0:
 		_tag(_message, Vector2(36, 909), PAPER)
+	if not field_sign.is_empty():
+		var width := _body.get_string_size(field_sign, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x + 56
+		var box := Rect2(roundf((BASE.x - width) * 0.5), 737 if not prompt.is_empty() else 805, width, 54)
+		_plate(box)
+		draw_rect(Rect2(box.position, Vector2(6, box.size.y)), AMBER)
+		_label(field_sign, box.position + Vector2(24, 36), 25, PAPER, _body)
 	if not prompt.is_empty():
 		var line := prompt.trim_prefix("E   ·   ")
 		var interactive := line != prompt
 		var w := _body.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + (90.0 if interactive else 44.0)
-		var x := roundf((BASE.x - w) * 0.5)
-		_plate(Rect2(x, 805, w, 62))
+		# Keep the shelter prompt clear of the survivor and the kiln crossing.
+		var anchor := Vector2(36, 264) if sheltered else Vector2(roundf((BASE.x - w) * 0.5), 805)
+		_plate(Rect2(anchor, Vector2(w, 62)))
 		if interactive:
-			_keycap("E", Vector2(x + 14, 820))
-		_label(line, Vector2(x + (64.0 if interactive else 22.0), 846), 27, PAPER, _body)
+			_keycap("E", anchor + Vector2(14, 15))
+		_label(line, anchor + Vector2(64.0 if interactive else 22.0, 41), 27, PAPER, _body)
 	if damage_flash > 0:
 		draw_rect(Rect2(Vector2.ZERO, BASE), Color(0.67, 0.14, 0.11, damage_flash * 0.14))
 

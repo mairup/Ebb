@@ -28,11 +28,12 @@ func _initialize() -> void:
 					nearby[generator.sample_biome(tile)] = true
 			if not nearby.has(EXPECTED[stage]):
 				_fail("missing regional landform beside the route", index, stage)
-		for x: int in range(158, 11679, 23):
+		var kiln: EncounterRoom = generator.rooms.back()
+		for x: int in range(int(ExpeditionRoute.SPAWN.x), ceili(kiln.exit.x), 23):
 			var at := Vector2(x, ExpeditionRoute.center_y(x, world.master_seed))
 			var tile := Vector2i((at / ExpeditionRoute.TILE_SIZE).floor())
 			var surface := generator.sample_biome(tile)
-			if surface not in BiomeData.TRAILS and surface != BiomeData.Biome.RIVER_FORD:
+			if surface not in BiomeData.TRAILS and surface not in [BiomeData.Biome.RIVER_FORD, BiomeData.Biome.SCREE]:
 				_fail("break in walkable route", index, x)
 				break
 		for sector: int in 4:

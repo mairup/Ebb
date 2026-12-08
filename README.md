@@ -5,7 +5,11 @@ Ebb je 2D preživetvena igra v Godotu. Zbudiš se ob taborni svetilki, kjer ti j
 
 Svet nastaja po kosih, ko raziskuješ. Oranžne oznake kažejo staro geodetsko pot proti vzhodu. Lahko ji slediš, prečkaš reko po plitvini ali zaviješ v divjino po zaloge. Svetlejša voda s prodniki označuje prehod, temna globoka voda zapira pot. Ob bregu lahko poiščeš drug prehod. Na kopnem lahko tečeš.
 
+Na razcepih zgornja tabla z znakom strehe kaže daljšo pot do zalog. Spodnja tabla s trikotnikom kaže bližnjico. Pri prehodu skozi trstičje te voda med hojo zanaša, ob označeni vrvi pa je tok šibkejši. Pri koči te čakajo obroki, na bližnjici pa lahko naletiš na tatu. Skozi kamnolom vodijo tirnice do zaloge zmajevih sadežev, ki jo straži skalni hrošč. Obe poti se združita na drugi strani. Pri novem semenu se spremenijo lega razcepov, stran zavetišča in pristop k peči.
+
 Mara, zdravnik Ivo, terensko poročilo in radijski sprejemnik ti lahko povedo, kje je kdo nazadnje videl žival. **J** odpre dnevnik z opažanji. Obpotne kamne lahko prižgeš v poljubnem vrstnem redu, da jih boš lažje prepoznal ob vrnitvi. V zapuščenih zavetiščih lahko preiščeš omarico. Kar ne gre v torbo, ostane tam za pozneje.
+
+Pri porušeni peči poišči razcefrano jeklenico in rokav na vitlu. Do tja lahko greš po zavetni poti ali počakaš, da skala pade, in prečkaš tire. Stopi do vitla in pritisni **E**, da dobiš roko nazaj. Pohod lahko končaš brez strela.
 
 Začneš s 100 HP in kosom mesa. Vsako sekundo izgubiš 0,27 HP. Krvavi strel stane 1 HP, izmik pa 3 HP. Volku lahko uideš. Če želiš streljati, se ustavi in pomeri. Škratu lahko z zmago v boju vzameš nazaj ukraden predmet.
 
@@ -35,17 +39,19 @@ V torbi je pet mest. Med raziskovanjem lahko najdeš osem vrst zalog.
 
 ### Zagon
 
-Za lokalni Windows preizkus odpri `../Playtest/Ebb.exe`. Za razvoj odpri
+Za to različico odpri `../Playtest/Ebb-Expedition.exe`. Za razvoj odpri
 `project.godot` v Godotu 4.7 in pritisni **F6** v sceni `game.tscn`,
 ali **F5** za zagon projekta. Igra uporablja izris GL Compatibility.
 Seme je prikazano med premorom in ob koncu pohoda. Za ponovitev znanega
-sveta zaženi `Ebb.exe -- --seed=2026`.
+sveta zaženi `Ebb-Expedition.exe -- --seed=2026`.
 
 Avtomatizirani preizkus prehodi vse regije in najde roko brez obveznih pogovorov. Preveri tudi neobvezna odkritja, premor, poraz in ponovni zagon.
 
 ```sh
 godot --headless --path . --import
+godot --headless --path . --script res://tests/room_geography.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026
+godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026 --survey
 ```
 
 Ta različica sledi dogovoru o manjšem obsegu. Izkušnje, kartice za

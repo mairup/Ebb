@@ -117,11 +117,17 @@ func sample_surface(at: Vector2) -> BiomeData.Biome:
 	return generator.sample_biome(tile)
 
 
-## Downstream unit vector on running water, or zero on standing water and dry ground.
+## Downstream pull. Stepping stones on the marked ford break the current.
 func current_at(at: Vector2) -> Vector2:
 	if generator == null or sample_surface(at) not in BiomeData.WET:
 		return Vector2.ZERO
-	return generator.river_current(dual_grid.to_local(at))
+	var local_at := dual_grid.to_local(at)
+	var current := generator.river_current(local_at)
+	if not current.is_zero_approx():
+		for room: EncounterRoom in generator.rooms:
+			if room.on_marked_ford(local_at):
+				return current * 0.18
+	return current
 
 
 func _unhandled_input(event: InputEvent) -> void:

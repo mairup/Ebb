@@ -1,26 +1,28 @@
-# Ebb · Terenska odprava
+# Ebb · Backcountry
 
 Ebb je 2D preživetvena igra v Godotu 4.7. Mara ti je ustavila najhujšo krvavitev, roka pa je ostala nekje pri podrti peči. V kampu odpri zemljevid z **M**. Na začetku imaš štiri sledi. Za katero boš porabil kri in čas, odločaš sam.
 
 ## Kako igrati
 
-Svet nastaja po kosih. Iz kampa lahko greš v močvirje, led, skalovje ali lavo. Soseske povezujejo tudi stranske poti. Na zemljevidu lahko pripneš naslednjo postajo. Radijski odmev in Ivovo pričevanje zožita iskanje prave peči. Rokav lahko poiščeš tudi brez pogovora ali boja.
+Svet nastaja po kosih. Vsaka odprava dobi svoje podnebne pasove, naselja, reke in prehode. Ledeno pokrajino lahko srečaš večkrat. Roka je v eni sami oddaljeni peči. Pri Mari izveš približno smer. Radijski odmev in pričevanje v zavetišču skupaj določita območje. Če pravo peč najdeš sam, lahko rokav vzameš takoj, tudi brez boja.
+
+Z **M** odpreš krajevni zemljevid, s **C** preklopiš na atlas. Označi smer in poišči plitvino ali suh prehod med jezeri. Pol ure je spodnja meja poti do roke. Običajna hoja s postanki traja dlje. Časovne omejitve ni. Igra si zapomni obiskane kraje, zaloge in napredek.
 
 Kri je skupna zaloga za preživetje, strele in izmike. Poškodbe ti zmanjšajo še razpoložljivo vzdržljivost za tek. Z raziskovanjem ali bojem nabiraš izkušnje. Ob napredovanju izbereš večji rezervoar zdravja, močnejši strel, hitrejše streljanje ali hitrejše gibanje. V torbo gre pet predmetov.
 
-Poišči omarice v zavetiščih, preglej mizo v škratovski vasi ali se z vrvjo spusti v brlog. Straža pripada kraju in si zapomni poškodbe ter ukradene predmete. Ob vrnitvi z novo odpravo obdržiš opremo, stopnjo in katalog opažanj. Nove naloge so iskanje zdravil, popravilo radijskih postaj in reševanje pogrešanega izvidnika.
+Poišči omarice v zavetiščih, preglej mizo v škratovski vasi ali se z vrvjo spusti v brlog. Straža pripada kraju in si zapomni poškodbe ter ukradene predmete. Ko sprejmeš naslednjo nalogo, ostaneš v isti pokrajini z opremo, stopnjo in katalogom opažanj. Nove naloge so iskanje zdravil, popravilo radijskih postaj in reševanje pogrešanega izvidnika.
 
 **WASD** premikanje, **Shift** tek, **preslednica** izmik, **levi klik** strel na mestu, **E** interakcija, **1–5** izbira žepa, **F** uporaba, **G / Q** odloži / vrzi, **M** zemljevid, **J** dnevnik, **U** nadgradnje.
 
 ### Zagon
 
-Za Windows odpri `Ebb-Field-Survey.exe` v paketu za preizkus. Za razvoj odpri `project.godot` z Godotom 4.7 in pritisni **F5**. Za isto pokrajino zaženi `Ebb-Field-Survey.exe -- --seed=2026`. Igra sama shranjuje trenutno odpravo.
+Za Windows odpri `Ebb-Backcountry.exe` v paketu za preizkus. Za razvoj odpri `project.godot` z Godotom 4.7 in pritisni **F5**. Za isto pokrajino zaženi `Ebb-Backcountry.exe -- --seed=2026`. Igra sama shranjuje trenutno odpravo.
 
 Podrobnosti o predmetih, jamah, nalogah in ekipnem preizkusu so v [terenskem priročniku](FIELD-GUIDE.md).
 
 ```sh
 godot --headless --path . --import
-godot --headless --path . --script res://tests/survey_atlas.gd
+godot --headless --path . --script res://tests/country_geography.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtest.gd -- --seed=2026 --ephemeral --survey --campaign
 ```
 

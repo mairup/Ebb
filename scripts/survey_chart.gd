@@ -4,8 +4,11 @@ extends Control
 ## Field chart drawn in the same 1920 × 1080 reference space as the dossier.
 ## Terrain comes from the live atlas; the player's observations control the ink.
 signal pin_requested(site_id: int)
+signal country_requested(cell: Vector2i)
 signal close_requested
 
+const CountryIndex := preload("res://scripts/country_chart.gd")
+const COUNTRY_TAB := Rect2(1263, 76, 325, 54)
 const FRAME := Rect2(112, 203, 1112, 649)
 const DETAILS_X := 1295.0
 const PIN_BUTTON := Rect2(1295, 720, 468, 68)
@@ -20,6 +23,8 @@ const REGIONS := ["Grasslands", "Swamp", "Ice", "Rocky", "Lava"]
 const KIND_NAMES := {&"camp": "Base camp", &"refuge": "Survey refuge", &"relay": "Field relay", &"village": "Occupied village", &"den": "Creature den", &"ruin": "Survey ruin"}
 const RISK := ["Quiet", "Light patrol", "Guarded", "High danger"]
 
+var country := CountryIndex.new()
+var country_open := false
 var atlas: SurveyAtlas
 var ground: ChunkGenerator
 var discovered: Dictionary = {}
@@ -80,12 +85,34 @@ func set_data(next: SurveyAtlas, visited: Dictionary, reported: Dictionary, shor
 		queue_redraw()
 
 
+func set_country(cell: Vector2i, visited_pages: Dictionary, leads: Array[Vector2i], bearing_cell: Variant, bearing_label: String, passage_at: Vector2, arm: bool) -> void:
+	country.set_data(cell, visited_pages, leads, bearing_cell, bearing_label, passage_at, arm)
+	if visible and country_open:
+		country.refresh()
+		queue_redraw()
+
+
+func toggle_country() -> void:
+	if not country.available:
+		return
+	country_open = not country_open
+	_opening = 0.0
+	if country_open:
+		country.open()
+	elif atlas != null:
+		_fit_chart()
+	queue_redraw()
+
+
 func open_chart() -> void:
+	if country_open:
+		country.open()
 	_opening = 0.0
 	if atlas != null:
-		if pinned >= 0 and _is_known(atlas.sites[pinned]):
+		_fit_chart()
+		if pinned >= 0 and pinned < atlas.sites.size() and _is_known(atlas.sites[pinned]):
 			selected = pinned
-		elif selected < 0 or not _is_known(atlas.sites[selected]):
+		elif selected < 0 or selected >= atlas.sites.size() or not _is_known(atlas.sites[selected]):
 			selected = _nearest_site(player_at)
 	queue_redraw()
 
@@ -104,11 +131,17 @@ func project_to_map(at: Vector2) -> Vector2:
 func _fit_chart() -> void:
 	var area := atlas.bounds
 	if not _overview:
-		area = Rect2(atlas.camp, Vector2.ZERO).grow(850)
+		area = Rect2(atlas.camp if _is_known(atlas.sites[0]) else player_at, Vector2.ZERO).grow(850)
 		for site: SurveySite in atlas.sites:
 			if _is_known(site):
 				area = area.expand(site.position)
 		area = area.grow(640)
+	area = area.expand(player_at)
+	if country.passage.is_finite():
+		area = area.expand(country.passage)
+	if _overview:
+		for road: PackedVector2Array in atlas.port_paths:
+			area = area.expand(road[-1])
 	_map_center = area.get_center()
 	_scale_factor = minf((FRAME.size.x - 110) / area.size.x, (FRAME.size.y - 64) / area.size.y)
 	_printed_regions = -1
@@ -116,14 +149,29 @@ func _fit_chart() -> void:
 
 
 func toggle_overview() -> void:
+	if country_open:
+		country.toggle_zoom()
+		queue_redraw()
+		return
 	if atlas != null:
 		_overview = not _overview
 		_fit_chart()
 		queue_redraw()
 
 
+func guidance_vector() -> Vector2:
+	if atlas != null and pinned >= 0 and pinned < atlas.sites.size() and _is_known(atlas.sites[pinned]):
+		return atlas.sites[pinned].position - player_at
+	if country.pin is Vector2i and country.passage.is_finite():
+		return country.passage - player_at
+	return Vector2.ZERO
+
+
 func pin_bearing() -> String:
 	if atlas == null or pinned < 0 or pinned >= atlas.sites.size():
+		if country.pin is Vector2i and country.passage.is_finite():
+			var offset := country.passage - player_at
+			return "%s · %s · %d paces" % [country.label if not country.label.is_empty() else "Crossing", _bearing(offset), roundi(offset.length() / ExpeditionPlayer.STRIDE)]
 		return ""
 	var site := atlas.sites[pinned]
 	if not _is_known(site):
@@ -138,7 +186,7 @@ func _to_world(at: Vector2) -> Vector2:
 
 
 func _is_known(site: SurveySite) -> bool:
-	return discovered.has(site.id) or rumors.has(site.id) or site.kind == &"camp"
+	return discovered.has(site.id) or rumors.has(site.id) or (site.kind == &"camp" and country.current == Vector2i.ZERO)
 
 
 func _nearest_site(at: Vector2) -> int:
@@ -165,6 +213,12 @@ func _hit(at: Vector2) -> int:
 
 
 func hover_at(at: Vector2) -> void:
+	if country_open:
+		var cell: Variant = country.hit(at)
+		if cell is Vector2i and country.selected != cell:
+			country.selected = cell
+			queue_redraw()
+		return
 	var id := _hit(at)
 	if id >= 0 and selected != id:
 		selected = id
@@ -178,6 +232,16 @@ func click_at(at: Vector2) -> void:
 	if ZOOM_BUTTON.has_point(at):
 		toggle_overview()
 		return
+	if COUNTRY_TAB.has_point(at):
+		toggle_country()
+		return
+	if country_open:
+		var cell: Variant = country.hit(at)
+		if cell is Vector2i:
+			country.selected = cell
+		if cell is Vector2i or PIN_BUTTON.has_point(at):
+			activate_selected()
+		return
 	var id := _hit(at)
 	if id >= 0:
 		selected = id
@@ -186,12 +250,21 @@ func click_at(at: Vector2) -> void:
 
 
 func activate_selected() -> void:
+	if country_open:
+		if country.selected != country.current or country.pin == country.selected:
+			country_requested.emit(country.selected)
+		queue_redraw()
+		return
 	if atlas != null and selected >= 0 and _is_known(atlas.sites[selected]):
 		pin_requested.emit(-1 if pinned == selected else selected)
 		queue_redraw()
 
 
 func move_selection(direction: Vector2, cycle: bool) -> void:
+	if country_open:
+		country.move(direction, cycle)
+		queue_redraw()
+		return
 	if atlas == null or atlas.sites.is_empty():
 		return
 	if selected < 0:
@@ -225,8 +298,11 @@ func _draw() -> void:
 	if _pencil == null:
 		return
 	FieldLedger.book(self)
-	_text("District survey",Vector2(120,155),_serif,69,INK)
-	_text("Map sheet %d" % chapter,Vector2(671,142),_pencil,31,RED_INK)
+	_text("Country atlas" if country_open else "District survey",Vector2(120,155),_serif,69,INK)
+	_text(CountryIndex.address(country.current) if country.available else "Map sheet %d" % chapter,Vector2(671,142),_pencil,31,RED_INK)
+	if country.available:
+		FieldLedger.slip(self, COUNTRY_TAB)
+		_text("C   Local field sheet" if country_open else "C   Country atlas", COUNTRY_TAB.position + Vector2(18,36), _body, 25, INK)
 	FieldLedger.slip(self, CLOSE_BUTTON)
 	_text("M  Close", CLOSE_BUTTON.position + Vector2(17,35), _body, 24, INK)
 	if atlas == null:
@@ -234,10 +310,19 @@ func _draw() -> void:
 	FieldLedger.slip(self,Rect2(92,185,1152,744),Color("#dfd5b6"))
 	FieldLedger.slip(self,Rect2(1263,179,548,720))
 	FieldLedger.tack(self,Vector2(1787,201))
+	if country_open:
+		country.paint(self, _serif, _body, _pencil, _paper_grain, atlas.country.root_seed if atlas.country != null else seed_value)
+		FieldLedger.slip(self, ZOOM_BUTTON)
+		_text("Z   All sheets" if country.near else "Z   Nearby", ZOOM_BUTTON.position + Vector2(15,30), _body, 23, INK)
+		FieldLedger.slip(self,Rect2(94,946,1122,57))
+		_text("Arrows or Tab   Select a sheet      ·      Click or Enter   Set or lift bearing",Vector2(115,985),_body,23,INK)
+		FieldLedger.turn_page(self, _opening)
+		return
 	_draw_terrain()
 	_draw_routes()
 	_draw_marks()
 	_draw_region_names()
+	_draw_crossings()
 	FieldLedger.slip(self, ZOOM_BUTTON)
 	_text("Z   Nearby" if _overview else "Z   Full sheet", ZOOM_BUTTON.position + Vector2(15,30), _body, 23, INK)
 	_draw_map_keys()
@@ -247,7 +332,7 @@ func _draw() -> void:
 
 ## Cache the printed region wash. Unvisited districts keep their hatched paper.
 func _draw_terrain() -> void:
-	var regions := 1
+	var regions := 0 if country.available else 1
 	for site: SurveySite in atlas.sites:
 		if discovered.has(site.id):
 			regions |= 1 << site.region
@@ -265,6 +350,11 @@ func _draw_terrain() -> void:
 			for x: int in raster.x:
 				var uv := (Vector2(x, y) + Vector2.ONE * 0.5) / Vector2(raster)
 				var world_at := _to_world(FRAME.position + FRAME.size * uv)
+				if atlas.country != null and not atlas.bounds.has_point(world_at):
+					layer.set_pixel(x, y, Color("#dcd5bb") if posmod(x + 2 * y, 16) != 0 else Color("#d1c9ad"))
+					left = -1
+					previous_row[x] = -1
+					continue
 				var district := atlas.region_at(world_at)
 				var known := (regions & (1 << district)) != 0
 				var color: Color = PAPER.lerp(PALETTE[district], 0.71 if known else 0.22)
@@ -314,24 +404,39 @@ func _draw_terrain() -> void:
 
 func _draw_region_names() -> void:
 	# Place each district name beyond its first bearing, clear of the camp symbols.
-	for region: int in range(1, REGIONS.size()):
+	var labelled: Array[Rect2] = []
+	for region: int in range(0 if atlas.country != null else 1, REGIONS.size()):
 		var vector := Vector2.ZERO
 		var known := false
+		var anchors := PackedVector2Array()
 		for site: SurveySite in atlas.sites:
 			if site.region == region:
 				vector += site.position - atlas.camp
 				known = known or _is_known(site)
+				if _is_known(site): anchors.append(project_to_map(site.position))
 		if not known or vector.is_zero_approx():
 			continue
 		var offset := vector.normalized() * Vector2(FRAME.size.x * 0.33, FRAME.size.y * 0.42)
 		var words: String = REGIONS[region]
 		var width := _pencil.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
 		var anchor := FRAME.get_center() + offset - Vector2(width * 0.5, 0)
+		var positions := PackedVector2Array()
 		for adjustment: Vector2 in [Vector2.ZERO, Vector2(0,-37), Vector2(0,37), Vector2(-60,0), Vector2(60,0)]:
-			var at := anchor + adjustment
+			positions.append(anchor + adjustment)
+		for point: Vector2 in anchors:
+			positions.append(point + Vector2(-width * 0.5,-48))
+			positions.append(point + Vector2(-width * 0.5, 65))
+		for at: Vector2 in positions:
+			if atlas.country != null and atlas.region_at(_to_world(at + Vector2(width * 0.5,-10))) != region:
+				continue
 			var box := Rect2(at - Vector2(5, 21), Vector2(width + 10, 25))
 			if not FRAME.grow(-6).encloses(box) or box.intersects(ZOOM_BUTTON) or _label_overlaps_site(box):
 				continue
+			var collision := false
+			for occupied: Rect2 in labelled:
+				if occupied.intersects(box): collision = true
+			if collision: continue
+			labelled.append(box)
 			draw_rect(box, Color("#dcd6bdc2"))
 			_text(words, at, _pencil, 21, QUIET)
 			break
@@ -365,6 +470,31 @@ func _draw_routes() -> void:
 				draw_dashed_line(a, b, Color("#6a6d59"), 2, 6, true, true)
 
 
+func _draw_crossings() -> void:
+	if not country.available:
+		return
+	for road: PackedVector2Array in atlas.port_paths:
+		var active := country.pin is Vector2i and country.passage.is_equal_approx(road[-1])
+		if not active and not _overview:
+			continue
+		var point := project_to_map(road[-1])
+		for step: int in range(1, road.size()):
+			var a := project_to_map(road[step - 1])
+			var b := project_to_map(road[step])
+			if FRAME.has_point(a) and FRAME.has_point(b):
+				draw_dashed_line(a, b, RED_INK if active else Color("#67665290"), 2, 5, true, true)
+		if FRAME.has_point(point):
+			draw_circle(point, 8, PAPER)
+			draw_line(point + Vector2(-5, -4), point + Vector2(5, -4), QUIET, 2.4)
+			draw_line(point + Vector2(-5, 3), point + Vector2(5, 3), QUIET, 2.4)
+	if country.pin is Vector2i and country.passage.is_finite():
+		var p := project_to_map(country.passage)
+		if FRAME.has_point(p):
+			draw_arc(p, 14, 0.12, TAU-0.1, 25, RED_INK, 2, true)
+			draw_line(p, p + Vector2(5,-25), INK, 2, true)
+			draw_colored_polygon(PackedVector2Array([p+Vector2(5,-25),p+Vector2(26,-22),p+Vector2(6,-13)]),RED_INK)
+
+
 func _nearest_endpoint(at: Vector2) -> SurveySite:
 	var best: SurveySite
 	var distance := INF
@@ -382,7 +512,7 @@ func _draw_marks() -> void:
 		if not _is_known(site):
 			continue
 		var at := project_to_map(site.position)
-		var confirmed := discovered.has(site.id) or site.kind == &"camp"
+		var confirmed := discovered.has(site.id) or (site.kind == &"camp" and country.current == Vector2i.ZERO)
 		var tint := INK if confirmed else QUIET
 		if candidates.has(site.id):
 			draw_arc(at, 21, 0.12, TAU - 0.09, 35, RED_INK, 2, true)
@@ -478,6 +608,8 @@ func _draw_map_keys() -> void:
 	_text("Search area",Vector2(x+345,y),_body,25,INK)
 	draw_line(Vector2(x+548,y-8),Vector2(x+588,y-8),QUIET,3)
 	_text("Surveyed trail",Vector2(x+603,y),_body,25,INK)
+	if country.available:
+		_text("=   Border ford",Vector2(x+847,y),_body,24,INK)
 	FieldLedger.slip(self,Rect2(94,946,1122,57))
 	_text("Arrows or Tab   Select a site      ·      Click or Enter   Pin or remove",Vector2(115,985),_body,23,INK)
 	FieldLedger.slip(self,Rect2(1263,923,382,62))
@@ -494,7 +626,7 @@ func _draw_detail() -> void:
 	if selected < 0:
 		return
 	var site := atlas.sites[selected]
-	var confirmed := discovered.has(site.id) or site.kind == &"camp"
+	var confirmed := discovered.has(site.id) or (site.kind == &"camp" and country.current == Vector2i.ZERO)
 	_text("%s   ·   %s" % [REGIONS[site.region],"Surveyed" if confirmed else "Reported"],Vector2(DETAILS_X,383),_pencil,25,QUIET)
 	var title: String = site.title if confirmed else KIND_NAMES.get(site.kind,"Field report")
 	draw_multiline_string(_serif,Vector2(DETAILS_X,449),title,HORIZONTAL_ALIGNMENT_LEFT,483,42,2,INK)
@@ -513,7 +645,7 @@ func _draw_detail() -> void:
 
 func _site_detail(site: SurveySite) -> String:
 	match site.kind:
-		&"camp": return "Mara keeps the base camp. Pick a reported bearing for your next trip."
+		&"camp": return "Mara keeps the base camp. Open the country atlas to choose a border." if country.current == Vector2i.ZERO else "A field station. Restock here and choose which border to cross next."
 		&"ruin":
 			return "Evidence points here. Inspect the ruin to test the lead." if candidates.has(site.id) else "Inspect the ruin for supplies and traces of the last crew."
 		&"relay": return "Listen to the transmitter for evidence that narrows the search."

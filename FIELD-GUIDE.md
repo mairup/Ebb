@@ -1,15 +1,17 @@
-# Ebb · Field Survey
+# Ebb · Backcountry
 
 You wake up at Mara’s lamp with an empty sleeve. Somewhere beyond camp, a broken winch is holding what the animal took. You can spend blood to fight, spend time to learn where to look, or take an uncertain route while you still have strength to run.
 
 ## A first expedition
 
-Open **Ebb-Field-Survey.exe** and press **Enter**. In the source project, open `project.godot` with Godot 4.7 and press **F5**. To share the same landscape on Windows, run `Ebb-Field-Survey.exe -- --seed=2026`.
+Open **Ebb-Backcountry.exe** and press **Enter**. In the source project, open `project.godot` with Godot 4.7 and press **F5**. Each fresh expedition draws a new country. To share the same landscape on Windows, run `Ebb-Backcountry.exe -- --seed=2026`. This edition uses its own autosave.
 
-1. Press **M** at camp. Four reports point in different directions. Select a mark and pin it if you want a compass bearing. Rumours mark a possible destination. A visit fills in its terrain and reveals neighbouring leads. **Z** changes the map scale. The simulation pauses while you read.
-2. Decide what would make the trip worthwhile. A staffed station offers information and provisions. A village has tools and finite patrols. A creature den has a cave you can enter. Paths connect neighbouring districts, so you can change plans without walking back through camp.
-3. For the arm, look for a kiln. A radio bearing rules out two of the four ruins. A medic’s independent account can distinguish the remaining two. You can also investigate a ruin on sight. At the correct winch, look for strips of pale cloth on the cable and the bandaged cuff. Watch the falling-rock shadow, reach the sleeve and press **E**.
-4. After the recovery, take a new commission to keep your pack, training and catalogue. You can also start a fresh character. The next commissions send you after missing medicine, two silent relays, and a lost surveyor. Either refuge can take a delivery, and the relays work in either order. Later commissions draw from the same three jobs on new survey sheets.
+1. Talk to Mara for the direction the salvage train travelled. Before leaving, look in the camp locker for meat. Open **M** for the local sheet. Four rumours give you a choice of first stops. You can ignore all four, walk off the edge of the sheet and keep exploring. The map pauses the expedition while you read.
+2. On the map, press **C** for the country atlas. Select a neighbouring district, a place you have visited, or a distant report. Press **Enter** to pin it. Your compass follows a crossing towards it. Use **C** again for the local paths. **Z** changes scale. A pin helps with navigation and you can change your destination on either map.
+3. At a dark river, follow the bank. Pale gravel shelves are wadeable. A chain of lakes can leave a dry way between them. The next district shares the same crossing when you turn back. Ice, marshes, quarries and volcanic ground can recur in other parts of the country. Climate alone tells you little about where the arm lies.
+4. A relay’s last radio fix names two possible districts. A refuge has an independent freight report. Together they identify one district. A reading taken there can also narrow down its kilns. If you prefer exploring by sight, look for pale cloth on a broken winch and a bandaged cuff. Watch the falling-rock shadow, reach the sleeve and press **E**. The first commission has no time limit, kill requirement or mandatory visits.
+5. The sleeve lies at least half an hour of active travel away even if you know the seed and could sustain the fastest movement in the game. Allow longer to walk actual paths, compare reports and resupply. Your expedition saves as you travel. You can return to cleared caves, partially emptied lockers, and the same crossings during later sessions.
+6. After recovery, accept another commission from where you stand. Medicine deliveries, silent relays and a missing surveyor give you reasons to keep playing in the same country. Either refuge on any sheet accepts a delivery. The relay pair belongs to the district where you accepted the job. A fresh expedition starts a different character and landscape.
 
 ## Reasons to take a detour
 
@@ -22,7 +24,7 @@ Open **Ebb-Field-Survey.exe** and press **Enter**. In the source project, open `
 
 Start with 100 HP. Bleeding consumes 0.27 HP per second of active play. A blood shot costs 1 HP and a dodge costs 3. Sprinting draws on stamina, whose ceiling is **25 + 0.75 × current HP**. At 40 HP you can hold only 55 stamina. Healing buys both time and a longer escape. At a staffed sample bench you can also spend 8 HP for 12 research XP once per station per sheet.
 
-Discover sites, file evidence, recover specimens or defeat enemies to earn XP. Every level offers the same four repeatable choices. **Max HP** adds 5 capacity and leaves current health where it is. **Shot damage** and **fire rate** each add 5% of their base value. **Movement** adds 3% of base speed. Falling returns you to camp with 70% health and a ration. Your dropped kit stays where you fell, and you keep discoveries and training.
+Discover sites, file evidence, recover specimens or defeat enemies to earn XP. Every level offers the same four repeatable choices. **Max HP** adds 5 capacity and leaves current health where it is. **Shot damage** and **fire rate** each add 5% of their base value. **Movement** adds 3% of base walking, running and wading speed per rank. Each tops out at the speed of a full dodge. Running reaches that limit at rank 29, and further ranks still improve walking and wading until those reach it too. A rescue restores 70% of maximum health and gives you a ration. You wake at your last reached camp or refuge on the current sheet, or at the bank where you entered it. Your dropped kit stays where you fell, and you keep discoveries and training.
 
 The stitched dressing at the upper left shows blood, stamina and training progress. The compass sewn into the right strap turns toward your pin. The selected pocket lifts on the supply roll. Choosing training stamps the ledger with the new rank.
 
@@ -65,7 +67,7 @@ At a locker, **E** packs what fits. To take one particular item, press **R** to 
 | 1–5, then F | Select a slot, then use its contents |
 | G / Q | Drop / throw the selected item |
 | R at a locker | Browse individual supplies |
-| M | Open or close the field map. Use the mouse or Tab and Enter to pin a lead. |
+| M | Open or close the field map. C switches between the local sheet and country atlas. Use the mouse or arrows, then Enter, to pin a place. |
 | J or Esc | Open or close the journal |
 | U | Spend a banked training point |
 

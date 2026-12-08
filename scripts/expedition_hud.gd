@@ -6,6 +6,7 @@ signal pause_requested
 signal interaction_requested
 signal map_requested
 signal site_pinned(site_id: int)
+signal country_pinned(cell: Vector2i)
 signal upgrade_chosen(index: int)
 signal upgrades_requested
 signal continue_requested
@@ -29,7 +30,7 @@ const PANEL := Color(0.055, 0.079, 0.077, 0.95)
 const REGIONS := ["Grasslands", "Swamp", "Ice", "Rocky", "Lava"]
 const REGION_INKS := [Color("#acb788"), Color("#82a58e"), Color("#becfd1"), Color("#c1aa93"), Color("#d28a65")]
 const FIELD_NOTES := [
-	"You can wade through shallow water. Deep water forces you back to shore.",
+	"Follow the bank to a ford. Pin an adjacent sheet in the country atlas to find a way across.",
 	"Fog hides the far bank. Eating a carrot clears your sight for twelve seconds.",
 	"Snow shortens a dodge. A frozen berry gives you twelve seconds of sure footing.",
 	"Quarry beetles lower their heads before charging. Survey your approach from the edge of a settlement.",
@@ -129,6 +130,7 @@ func _ready() -> void:
 	_chart.setup(_serif, _book_body, _pencil, _paper_grain)
 	add_child(_chart)
 	_chart.pin_requested.connect(site_pinned.emit)
+	_chart.country_requested.connect(country_pinned.emit)
 	_chart.close_requested.connect(map_requested.emit)
 	resized.connect(_layout)
 	show_screen(Screen.TITLE)
@@ -193,7 +195,7 @@ func show_screen(next: Screen) -> void:
 			_notes.get_v_scroll_bar().value = 0.0
 		Screen.DIALOGUE: _button.text = "Continue   ↗"
 		Screen.VICTORY: _button.text = "Accept next survey   ↗"
-		Screen.DEFEAT: _button.text = "Return to camp   ↗"
+		Screen.DEFEAT: _button.text = "Accept rescue   ↗"
 		Screen.MAP:
 			_chart.chapter = chapter
 			_chart.seed_value = seed_value
@@ -210,6 +212,10 @@ func set_chart(atlas: SurveyAtlas, discovered: Dictionary, rumors: Dictionary, c
 	_chart.seed_value = seed_value
 	_chart.chalk_mark = chart_chalk
 	_chart.set_data(atlas, discovered, rumors, candidates, pin, player_at)
+
+
+func set_country(current: Vector2i, visited: Dictionary, leads: Array[Vector2i], bearing_cell: Variant, bearing_label: String, passage_at: Vector2, is_arm: bool) -> void:
+	_chart.set_country(current, visited, leads, bearing_cell, bearing_label, passage_at, is_arm)
 
 
 func bind_chart_ground(generator: ChunkGenerator) -> void:
@@ -288,6 +294,7 @@ func _input(event: InputEvent) -> void:
 			KEY_DOWN: _chart.move_selection(Vector2.DOWN, false)
 			KEY_TAB: _chart.move_selection(Vector2.ZERO, true)
 			KEY_Z: _chart.toggle_overview()
+			KEY_C: _chart.toggle_country()
 		return
 	if screen == Screen.UPGRADE:
 		get_viewport().set_input_as_handled()
@@ -377,9 +384,7 @@ func _process(delta: float) -> void:
 		_layout()
 	_stamp_age = minf(2.0, _stamp_age + delta)
 	if screen == Screen.PLAY:
-		var course := Vector2.ZERO
-		if _chart.atlas != null and _chart.pinned >= 0 and _chart.pinned < _chart.atlas.sites.size():
-			course = _chart.atlas.sites[_chart.pinned].position - _chart.player_at
+		var course := _chart.guidance_vector()
 		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), float(_xp) / maxi(_xp_needed, 1), _level, course, field_sign, prompt)
 		_message_time = maxf(0, _message_time - delta)
 		damage_flash = maxf(0, damage_flash - delta * 2.8)
@@ -422,7 +427,7 @@ func _draw_cover() -> void:
 	FieldLedger.book(self)
 	var title := "Ebb"
 	var caption := "Field Survey"
-	var message := "Your arm is missing. Mara has marked four trails on your map. Follow the witnesses, or search the old kilns yourself."
+	var message := "Your arm went missing in the backcountry. Pack food at camp. Choose a border in your atlas, then visit shelters and relays for word of the kiln."
 	var flourish := "Mara’s camp   ·   Survey %d" % chapter
 	var heading_size := 193
 	if has_resume:
@@ -432,13 +437,13 @@ func _draw_cover() -> void:
 		Screen.VICTORY:
 			title = "Recovered" if chapter == 1 else "Survey filed"
 			caption = "The missing arm" if chapter == 1 else "Commission complete"
-			message = "Mara has another survey ready. Your training and supplies travel with you to the next district."
+			message = "Mara has another commission. Your field book, supplies and training carry on across the same country."
 			flourish = "Filed in camp   ·   Survey %d" % chapter
 			heading_size = 100
 		Screen.DEFEAT:
-			title = "Back at camp"
+			title = "Rescued"
 			caption = "Mara’s recovery note"
-			message = "Mara found you in %s. Your pack lies where you fell. Your chart and training record made it back to camp." % REGIONS[region]
+			message = "The search party found you in %s. You wake at your last safe footing with meat and your field book. Your pack lies where you fell." % REGIONS[region]
 			flourish = "From the infirmary   ·   Survey %d" % chapter
 			heading_size = 94
 	_label(flourish, Vector2(164, 196), 32, FieldLedger.OXBLOOD, _pencil)
@@ -462,7 +467,8 @@ func _draw_cover() -> void:
 
 func _draw_play() -> void:
 	_field.condition(self, _serif, _body, hp, max_hp, _stamina, _stamina_max, _level, _xp, _xp_needed, damage_flash)
-	_field.course(self, _serif, _body, REGIONS[region], chapter, mission, _chart.pin_bearing())
+	var sheet := _chart.CountryIndex.address(_chart.country.current) if _chart.country.available else ""
+	_field.course(self, _serif, _body, REGIONS[region], chapter, mission, _chart.pin_bearing(), sheet)
 	_field.field_notes(self, _serif, _body, status, _points, _message, _message_time, sheltered)
 	if damage_flash > 0.0:
 		_wash(Rect2(0, 0, 315, BASE.y), Color(0.48, 0.12, 0.06, damage_flash * 0.36), Color.TRANSPARENT)
@@ -495,7 +501,7 @@ func _draw_upgrades() -> void:
 		"Carry a larger blood reserve. Current health stays the same.",
 		"Each blood shot hits harder. The gain uses base damage.",
 		"Shorten the wait between shots. Firing still costs 1 HP.",
-		"Cover more ground with each step. The gain uses base speed.",
+		"Walk, run and wade faster, up to the speed of a dodge.",
 	]
 	for i: int in 4:
 		var card := _card_rect(i)
@@ -561,7 +567,7 @@ func _draw_journal() -> void:
 	_label("WASD   Walk      Shift   Run      Space   Dodge",Vector2(173,760),25,FieldLedger.INK,_book_body)
 	_label("Stand still + click   Shoot       E   Inspect",Vector2(173,795),25,FieldLedger.INK,_book_body)
 	_label("1–5   Select      F   Use      G   Drop      Q   Throw",Vector2(235,830),25,FieldLedger.INK,_book_body)
-	_label("M   Open field map",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,_pencil)
+	_label("M   Map    ·    C   Atlas",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,_pencil)
 	FieldLedger.slip(self,Rect2(1019,153,731,784))
 	FieldLedger.tack(self,Vector2(1045,174))
 	FieldLedger.tack(self,Vector2(1724,175))

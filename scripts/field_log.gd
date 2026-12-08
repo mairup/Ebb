@@ -2,7 +2,7 @@ class_name FieldLog
 extends RefCounted
 
 ## Keep the last complete generation if a write or rename is interrupted.
-const SLOT := "user://ebb_field_survey_v1.dat"
+const SLOT := "user://ebb_backcountry_v1.dat"
 const FORMAT := 1
 
 

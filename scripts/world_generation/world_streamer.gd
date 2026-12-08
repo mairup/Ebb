@@ -79,7 +79,11 @@ func _ready() -> void:
 	if has_meta(&"expedition_seed"):
 		world_seed = WorldSeed.new(int(get_meta(&"expedition_seed")))
 	seed_value = world_seed.master_seed
-	generator = ChunkGenerator.new(world_seed, chunk_size, fill_biome, config)
+	if has_meta(&"country_seed"):
+		generator = ChunkGenerator.new(world_seed, chunk_size, fill_biome, config, true,
+			int(get_meta(&"country_seed")), get_meta(&"country_cell", Vector2i.ZERO))
+	else:
+		generator = ChunkGenerator.new(world_seed, chunk_size, fill_biome, config)
 
 	_noise_preview_overlay = NoisePreviewOverlay.new()
 	dual_grid.add_child(_noise_preview_overlay)

@@ -28,6 +28,9 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 	var origin: Vector2i = coord * size
 	var seed_value: int = generator.world_seed.master_seed
 	var rng: RandomNumberGenerator = generator.world_seed.make_chunk_rng("scenery", coord)
+	if generator.country != null:
+		var country_origin := origin + generator.country.cell * ChunkGenerator.PAGE_TILES
+		rng = WorldSeed.new(generator.country.root_seed).make_chunk_rng("scenery", country_origin)
 	_chunk_edge = size * tile_size
 	position = Vector2(origin * tile_size)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -110,10 +113,26 @@ func setup(coord: Vector2i, generator: ChunkGenerator, cells: Dictionary[Vector2
 
 ## Survey ribbons stop at clearings, leaving room for each settlement's own silhouette.
 func _place_district_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
-	for route: PackedVector2Array in generator.atlas.links:
+	var sheets := [Vector2i.ZERO]
+	if generator.country != null:
+		sheets.clear()
+		var first := CountryGeography.from_local(bounds.position)
+		var last := CountryGeography.from_local(bounds.end - Vector2.ONE * 0.01)
+		for y: int in range(first.y, last.y + 1):
+			for x: int in range(first.x, last.x + 1):
+				sheets.append(Vector2i(x, y))
+	for shift: Vector2i in sheets:
+		var atlas := generator.neighbor_for(shift).atlas
+		var offset := Vector2(shift) * CountryGeography.SIDE
+		_place_sheet_traces(bounds, generator, atlas, offset, atlas.links)
+		_place_sheet_traces(bounds, generator, atlas, offset, atlas.port_paths)
+
+
+func _place_sheet_traces(bounds: Rect2, generator: ChunkGenerator, atlas: SurveyAtlas, offset: Vector2, paths: Array[PackedVector2Array]) -> void:
+	for route: PackedVector2Array in paths:
 		for i: int in range(1, route.size()):
-			var start := route[i - 1]
-			var end := route[i]
+			var start := route[i - 1] + offset
+			var end := route[i] + offset
 			if not Rect2(start, Vector2.ZERO).expand(end).grow(80).intersects(bounds):
 				continue
 			var leg := end - start
@@ -121,7 +140,7 @@ func _place_district_traces(bounds: Rect2, generator: ChunkGenerator) -> void:
 			for j: int in count:
 				var at := start + leg * ((j + 0.5) / count)
 				var tile := Vector2i((at / ExpeditionRoute.TILE_SIZE).floor())
-				if not bounds.has_point(at) or generator.atlas.is_clearing(tile):
+				if not bounds.has_point(at) or atlas.is_clearing(Vector2i(((at - offset) / ExpeditionRoute.TILE_SIZE).floor())):
 					continue
 				var region := generator.region_at(at)
 				var ford := generator.sample_biome(tile) == BiomeData.Biome.RIVER_FORD

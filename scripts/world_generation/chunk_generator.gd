@@ -11,6 +11,9 @@ var config: WorldGenConfig
 var chunk_size: int
 var fill_biome: BiomeData.Biome
 var atlas: SurveyAtlas
+var country: CountryGeography
+var _neighbors: Dictionary[Vector2i, ChunkGenerator] = {}
+const PAGE_TILES := CountryGeography.SIDE / ExpeditionRoute.TILE_SIZE
 var rooms: Array[EncounterRoom] = []
 var _room_terrain: Dictionary[Vector2i, BiomeData.Biome] = {}
 
@@ -21,6 +24,8 @@ var _humidity_field: NoiseField
 var _temperature_field: NoiseField
 var _evil_field: NoiseField
 var _habitat := FastNoiseLite.new()
+var _noise_origin := Vector2i.ZERO
+var _geology_seed: int
 
 
 func _init(
@@ -28,7 +33,9 @@ func _init(
 	p_chunk_size: int = DEFAULT_CHUNK_SIZE,
 	p_fill_biome: BiomeData.Biome = BiomeData.Biome.GRASS,
 	p_config: WorldGenConfig = null,
-	open_districts: bool = true
+	open_districts: bool = true,
+	country_seed: Variant = null,
+	country_cell: Vector2i = Vector2i.ZERO
 ) -> void:
 	if p_world_seed == null:
 		push_error("ChunkGenerator requires a WorldSeed; using fallback seed 0.")
@@ -49,21 +56,27 @@ func _init(
 	if not errors.is_empty():
 		push_error("Invalid WorldGenConfig: %s" % "; ".join(errors))
 
+	var terrain_seed := world_seed
+	if open_districts and country_seed != null:
+		country = CountryGeography.new(int(country_seed), country_cell)
+		terrain_seed = WorldSeed.new(country.root_seed)
+		_noise_origin = country_cell * PAGE_TILES
+	_geology_seed = terrain_seed.master_seed
 	for field_cfg: NoiseFieldConfig in config.fields:
 		if field_cfg == null or _fields.has(field_cfg.channel):
 			continue
-		_fields[field_cfg.channel] = NoiseField.new(field_cfg, world_seed)
+		_fields[field_cfg.channel] = NoiseField.new(field_cfg, terrain_seed)
 		_channel_order.append(field_cfg.channel)
 
 	_elevation_field = _fields.get(WorldGenConfig.ELEVATION_CHANNEL, null)
 	_humidity_field = _fields.get(WorldGenConfig.HUMIDITY_CHANNEL, null)
 	_temperature_field = _fields.get(WorldGenConfig.TEMPERATURE_CHANNEL, null)
 	_evil_field = _fields.get(WorldGenConfig.EVIL_CHANNEL, null)
-	_habitat.seed = world_seed.noise_seed("habitat")
+	_habitat.seed = terrain_seed.noise_seed("habitat")
 	_habitat.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_habitat.frequency = 0.095
 	if open_districts:
-		atlas = SurveyAtlas.new(world_seed)
+		atlas = SurveyAtlas.new(world_seed, country)
 	else:
 		_layout_rooms()
 
@@ -71,6 +84,27 @@ func _init(
 ## Reconstructs the original linear survey for its geography and encounter-room checks.
 static func original_survey(seed_data: WorldSeed) -> ChunkGenerator:
 	return ChunkGenerator.new(seed_data, DEFAULT_CHUNK_SIZE, BiomeData.Biome.GRASS, null, false)
+
+
+static func country_survey(page_world: WorldSeed, root_seed: int, cell: Vector2i) -> ChunkGenerator:
+	return ChunkGenerator.new(page_world, DEFAULT_CHUNK_SIZE, BiomeData.Biome.GRASS, null, true, root_seed, cell)
+
+
+## Chunks visible past an edge sample the same page that will own them after the crossing.
+func neighbor_for(shift: Vector2i) -> ChunkGenerator:
+	if shift == Vector2i.ZERO:
+		return self
+	if not _neighbors.has(shift):
+		var address := country.cell + shift
+		var page := WorldSeed.new(CountryGeography.page_seed(country.root_seed, address))
+		if _neighbors.size() >= 12:
+			_neighbors.erase(_neighbors.keys()[0])
+		_neighbors[shift] = ChunkGenerator.new(page, chunk_size, fill_biome, config, true, country.root_seed, address)
+	return _neighbors[shift]
+
+
+func _tile_page(tile: Vector2i) -> Vector2i:
+	return CountryGeography.from_local((Vector2(tile) + Vector2.ONE * 0.5) * ExpeditionRoute.TILE_SIZE)
 
 
 func region_at(at: Vector2) -> int:
@@ -188,7 +222,7 @@ func sample_field(channel: String, tile_coord: Vector2i) -> float:
 	if field == null:
 		push_error("ChunkGenerator.sample_field: unknown noise field channel '%s'; returning 0.0." % channel)
 		return 0.0
-	return field.sample(tile_coord)
+	return field.sample(tile_coord + _noise_origin)
 
 
 ## Samples all tiles in [param chunk_coord] for the raw [param channel] as a row-major array.
@@ -197,12 +231,18 @@ func sample_chunk_field(channel: String, chunk_coord: Vector2i) -> PackedFloat32
 	if field == null:
 		push_error("ChunkGenerator.sample_chunk_field: unknown noise field channel '%s'; returning empty array." % channel)
 		return PackedFloat32Array()
-	return field.sample_chunk(chunk_coord, chunk_size)
+	if _noise_origin == Vector2i.ZERO:
+		return field.sample_chunk(chunk_coord, chunk_size)
+	var values := PackedFloat32Array()
+	for tile: Vector2i in chunk_tile_coords(chunk_coord, chunk_size):
+		values.append(field.sample(tile + _noise_origin))
+	return values
 
 
 ## Samples humidity boosted smoothly near [member WorldGenConfig.spawn_origin] for a lush map center
 ## and scaled down multiplicatively by [member WorldGenConfig.EVIL_CHANNEL] so high-evil zones stay arid.
 func sample_effective_humidity(tile_coord: Vector2i) -> float:
+	tile_coord += _noise_origin
 	var evil: float = _evil_field.sample(tile_coord) if _evil_field != null else 0.0
 	return _compute_effective_humidity(tile_coord, evil)
 
@@ -210,6 +250,7 @@ func sample_effective_humidity(tile_coord: Vector2i) -> float:
 ## Samples temperature moderated toward mild 0.5 near [member WorldGenConfig.spawn_origin]
 ## and pushed toward cold (0.0) and hot (1.0) extremes by [member WorldGenConfig.EVIL_CHANNEL].
 func sample_effective_temperature(tile_coord: Vector2i) -> float:
+	tile_coord += _noise_origin
 	if _temperature_field == null:
 		return 0.0
 	var temperature: float = _temperature_field.sample(tile_coord)
@@ -233,6 +274,7 @@ func sample_effective_temperature(tile_coord: Vector2i) -> float:
 ## the big-scale base and boosts detail; evil dries humidity proportionally and adds subtle high-frequency
 ## weirdness without driving extra lake spawns.
 func sample_effective_elevation(tile_coord: Vector2i) -> float:
+	tile_coord += _noise_origin
 	if _elevation_field == null:
 		return 0.0
 
@@ -298,6 +340,7 @@ func sample_effective_chunk_field(channel: String, chunk_coord: Vector2i) -> Pac
 
 ## A continuous field connects forest stands, reed beds and exposed rock across chunk seams.
 func habitat_at(tile_coord: Vector2i) -> float:
+	tile_coord += _noise_origin
 	return _habitat.get_noise_2d(tile_coord.x, tile_coord.y)
 
 
@@ -329,6 +372,18 @@ func _deep_radius(y: float, sector: int) -> float:
 
 ## Current follows the local channel tangent. Ponds outside the riverbed have no drift.
 func river_current(at: Vector2) -> Vector2:
+	if country != null:
+		var shift := CountryGeography.from_local(at)
+		if shift != Vector2i.ZERO:
+			return neighbor_for(shift).river_current(CountryGeography.wrap_local(at, shift))
+		var surface := country.border_surface(at)
+		if surface >= 0:
+			if surface in BiomeData.WET:
+				return country.border_current(at) * (0.25 if surface == BiomeData.Biome.RIVER_FORD else 1.0)
+			return Vector2.ZERO
+		if region_at(at) != 4 and country.creek_surface(at) in BiomeData.WET:
+			return country.creek_current(at)
+		return Vector2.ZERO
 	var sector := _river_sector(at.x)
 	if region_at(at) == 4:
 		return Vector2.ZERO
@@ -341,6 +396,10 @@ func river_current(at: Vector2) -> Vector2:
 ## Carves a dry winding trail into the streamed terrain. Each sector has a different
 ## geological formation along its approach, with noise breaking up its edges.
 func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
+	if country != null:
+		var shift := _tile_page(tile_coord)
+		if shift != Vector2i.ZERO:
+			return neighbor_for(shift).sample_biome(tile_coord - shift * PAGE_TILES)
 	if atlas != null:
 		return _sample_district(tile_coord)
 	if _room_terrain.has(tile_coord):
@@ -348,14 +407,27 @@ func sample_biome(tile_coord: Vector2i) -> BiomeData.Biome:
 	return _sample_landscape(tile_coord)
 
 
-## The four arms share a continuous water table. Only their surveyed crossings become fords.
+## Survey tracks cross both the local creeks and the country watersheds on stone shelves.
 func _sample_district(tile: Vector2i) -> BiomeData.Biome:
 	var at := (Vector2(tile) + Vector2.ONE * 0.5) * ExpeditionRoute.TILE_SIZE
 	var region := atlas.region_at(at)
 	if atlas.is_clearing(tile):
 		return BiomeData.TRAILS[region]
 	var surveyed := atlas.has_trail(tile)
-	if region != 4:
+	if country != null:
+		var border := country.border_surface(at)
+		if border >= 0:
+			if surveyed and border == BiomeData.Biome.RIVER_BANK:
+				return BiomeData.TRAILS[region]
+			return border as BiomeData.Biome
+		if region != 4:
+			var stream := country.creek_surface(at)
+			if stream >= 0:
+				if not surveyed:
+					return stream as BiomeData.Biome
+				if stream != BiomeData.Biome.RIVER_BANK:
+					return BiomeData.Biome.RIVER_FORD
+	elif region != 4:
 		var sector := _river_sector(at.x)
 		var bank := absf(at.x - river_center_x(at.y, sector)) - _deep_radius(at.y, sector)
 		if bank < 80.0:
@@ -366,7 +438,7 @@ func _sample_district(tile: Vector2i) -> BiomeData.Biome:
 			return BiomeData.Biome.RIVER_BANK
 	if surveyed:
 		return BiomeData.TRAILS[region]
-	var offset := at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed)
+	var offset := at.y - ExpeditionRoute.center_y(at.x, world_seed.master_seed) if country == null else 0.0
 	return _natural_ground(tile, at, region, offset, true)
 
 
@@ -396,7 +468,10 @@ func _sample_landscape(tile_coord: Vector2i) -> BiomeData.Biome:
 
 func _natural_ground(tile_coord: Vector2i, at: Vector2, region: int, offset: float, may_flood: bool) -> BiomeData.Biome:
 	var habitat: float = habitat_at(tile_coord)
-	var phase: float = float(hash(world_seed.master_seed ^ 9751) % 65536) * TAU / 65536.0
+	var phase: float = float(hash(_geology_seed ^ 9751) % 65536) * TAU / 65536.0
+	if country != null:
+		at += Vector2(_noise_origin) * ExpeditionRoute.TILE_SIZE
+		offset = 1290.0 * sin(at.y / 1675.0 + at.x / 3815.0 + 2.4 * sin(at.x / 3900.0 + phase))
 	var lake: bool = may_flood and _elevation_field != null and sample_effective_elevation(tile_coord) < config.elevation_threshold
 	match region:
 		0:

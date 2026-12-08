@@ -325,7 +325,7 @@ func _physics_process(delta: float) -> void:
 		pace *= 1.0 + 0.03 * upgrade_ranks[3]
 		if honey_left > 0.0:
 			pace *= 0.10
-		var target := direction * pace * (0.65 if _slow_left > 0.0 else 1.0)
+		var target := direction * minf(pace * (0.65 if _slow_left > 0.0 else 1.0), DODGE_SPEED)
 		var acceleration := WALK_BRAKING if direction.is_zero_approx() else WALK_ACCELERATION
 		_walking_velocity = _walking_velocity.move_toward(target, acceleration * delta)
 		velocity = _walking_velocity
@@ -336,6 +336,7 @@ func _physics_process(delta: float) -> void:
 		# A planted foot holds. Taking a step exposes the wader to the current.
 		var current: Vector2 = _stream_current.call(global_position)
 		velocity += current * CURRENT_SPEED
+	velocity = velocity.limit_length(DODGE_SPEED)
 	_knockback = _knockback.move_toward(Vector2.ZERO, 2100.0 * delta)
 	var before := global_position
 	if delta > 0.0:
@@ -391,7 +392,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key_event := event as InputEventKey
 	if key_event != null and key_event.pressed and not key_event.echo:
-		if OS.is_debug_build() and fly_mode_toggle_key != KEY_NONE and key_event.keycode == fly_mode_toggle_key:
+		if OS.is_debug_build() and OS.get_cmdline_user_args().has("--survey-debug") and fly_mode_toggle_key != KEY_NONE and key_event.keycode == fly_mode_toggle_key:
 			fly_tier = (int(fly_tier) + 1) % 3 as FlyTier
 			get_viewport().set_input_as_handled()
 			return

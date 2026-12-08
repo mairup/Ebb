@@ -11,13 +11,15 @@ var finished := false
 var _source_order := PackedInt32Array()
 
 
-func setup(atlas: SurveyAtlas, world: WorldSeed, chapter: int, previous_job: int = -1) -> void:
+func setup(atlas: SurveyAtlas, world: WorldSeed, chapter: int, previous_job: int = -1, forced_job: int = -1) -> void:
 	job = Job.ARM if chapter == 1 else [Job.MEDICINE, Job.RADIO, Job.RESCUE][(chapter - 2) % 3]
 	var rng := world.make_rng("commission_%d" % chapter)
 	if chapter > 4:
 		var offers: Array[Job] = [Job.MEDICINE, Job.RADIO, Job.RESCUE]
 		offers.erase(previous_job)
 		job = offers[rng.randi_range(0, offers.size() - 1)]
+	if forced_job >= Job.ARM and forced_job <= Job.RESCUE:
+		job = forced_job as Job
 	var types: Array[StringName] = [&"ruin", &"village", &"relay", &"den"]
 	for site: SurveySite in atlas.sites:
 		if site.kind == types[job]:

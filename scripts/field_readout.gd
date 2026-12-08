@@ -72,7 +72,7 @@ func _stroke(hud: Control, p: Vector2, w: float, h: float, amount: float, color:
 		hud.draw_line(tick, tick + Vector2(0, 3), SOFT_INK, 1)
 
 
-func course(hud: Control, heading: Font, body: Font, region_name: String, chapter: int, mission: String, bearing: String) -> void:
+func course(hud: Control, heading: Font, body: Font, region_name: String, chapter: int, mission: String, bearing: String, sheet: String = "") -> void:
 	var r := Rect2(1384, 12, 513, 157)
 	hud.draw_texture_rect(STRAP, r, false)
 	var pivot := r.position + r.size * Vector2(0.116, 0.585)
@@ -86,10 +86,10 @@ func course(hud: Control, heading: Font, body: Font, region_name: String, chapte
 	hud.draw_colored_polygon(PackedVector2Array([pivot - along * 22, pivot + side * 4.5, pivot - side * 4.5]), LINEN)
 	hud.draw_circle(pivot, 3.1, BRASS)
 	var left := r.position.x + 123.0
-	_text(hud, body, Vector2(left, 72), "%s   ·   Survey %d" % [region_name, chapter], 21, BRASS)
+	_fitted(hud, body, Vector2(left, 72), "%s   ·   %s" % [region_name, sheet if not sheet.is_empty() else "Survey %d" % chapter], 21, 365, BRASS)
 	_fitted(hud, heading, Vector2(left, 107), mission, 29, 359, LINEN)
-	if not bearing.is_empty():
-		_fitted(hud, body, Vector2(left, 135), bearing, 20, 365, Color("#e9dbb9"))
+	var direction := bearing if not bearing.is_empty() else "M  Map  ·  C  Country atlas"
+	_fitted(hud, body, Vector2(left, 135), direction, 20, 365, Color("#e9dbb9"))
 
 
 func field_notes(hud: Control, heading: Font, body: Font, status: String, points: int, message: String, message_left: float, sheltered: bool) -> void:

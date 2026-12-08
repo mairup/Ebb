@@ -100,18 +100,42 @@ func _run() -> void:
 	_check(down.collect_drops().size() >= 3, "the equipment from an underground defeat stays on that floor")
 	player.position = down.floor_node.entry_position()
 	game.interact()
-	for place: SurveySite in game.atlas.sites:
-		if place.kind in [&"den", &"village", &"ruin"] and place != game.assignment.target:
-			player.position = place.position
-			game.interact()
-	player.position = game.assignment.target.position
-	game.interact()
-	_check(game.catalogue.size() == 12, "the twelve regional field records can all be filed without a kill")
-	var found := {}
-	for place: SurveySite in game.atlas.sites:
-		for kind: StringName in game._stock(place):
-			found[kind] = true
-	_check(found.size() == 20 and found.size() == Item.SUPPLIES.size(), "all twenty proposed supplies have reachable lockers on one completed survey")
+	_check(game.country.cell == Vector2i.ZERO and not game.assignment.finished, "the cave return keeps the far-country commission open")
+	var found: Dictionary = {}
+	for page: int in 24:
+		for place: SurveySite in game.atlas.sites:
+			if place.kind in [&"den", &"village", &"ruin"]:
+				player.position = place.position
+				game.interact()
+			for kind: StringName in game._stock(place):
+				found[kind] = true
+		if game.catalogue.size() == 12 and found.size() == Item.SUPPLIES.size():
+			break
+		# This fixture stages the local sampling points. The end-to-end playtest walks them.
+		var old_id := game.get_instance_id()
+		var old_cell: Vector2i = game.country.cell
+		player.position = game.atlas.port_route(Vector2i.RIGHT)[-1] - Vector2(12, 0)
+		Input.action_press("right")
+		for i: int in 120:
+			await physics_frame
+			if current_scene == game and game.hud.screen == ExpeditionHUD.Screen.UPGRADE:
+				_press(KEY_4)
+			if current_scene != null and current_scene.get_instance_id() != old_id:
+				break
+		Input.action_release("right")
+		if current_scene == null or current_scene.get_instance_id() == old_id:
+			_check(false, "specimen survey could cross to the neighbouring district")
+			break
+		game = current_scene
+		player = game.player
+		_check(game.country.cell == old_cell + Vector2i.RIGHT, "new specimen survey takes place in its own district")
+		if page == 0:
+			var entry := player.position
+			player.take_hit(player.max_hp * 2.0)
+			game._menu_action()
+			_check(player.hp > 0 and player.position.distance_to(entry) < 70.0 and player.position.distance_to(game.atlas.camp) > CountryGeography.HALF - 100, "a defeat on an unknown bank returns to that bank without moving toward the district centre")
+	_check(game.catalogue.size() == 12 and game.hud.kills == 0, "all twelve outer-region records can be filed without a kill across districts")
+	_check(found.size() == Item.SUPPLIES.size() and found.size() == 20, "country lockers supply all twenty proposed pickups")
 	print("Cave exchange and restart: %d failures." % failures)
 	paused = false
 	unload_current_scene()

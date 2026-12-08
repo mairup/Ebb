@@ -15,6 +15,9 @@ var underground := SurveyUnderground.new()
 var sound := TrailAudio.new()
 var atmosphere := TrailAtmosphere.new()
 var assignment := SurveyAssignment.new()
+var country := SurveyCountry.new()
+var _rescue_pos := ExpeditionRoute.SPAWN
+var _reached_shelter := false
 var atlas: SurveyAtlas
 var discovered: Dictionary = {}
 var rumors: Dictionary = {}
@@ -63,18 +66,45 @@ func _enter_tree() -> void:
 		_initial = FieldLog.read_slot()
 		if _seed_arg.is_valid_int() and _initial.get("root_seed", 0) != _seed_arg.to_int():
 			_initial = {}
-	if _initial.has("seed"):
-		get_node("WorldStreamer").set_meta("expedition_seed", int(_initial.seed))
+	if _initial.has("root_seed"):
+		_root_seed = int(_initial.root_seed)
+	elif _seed_arg.is_valid_int():
+		_root_seed = _seed_arg.to_int()
+	else:
+		_root_seed = WorldSeed.random().master_seed
+	country.setup(_root_seed, _initial.get("country", {}))
+	var streamer := get_node("WorldStreamer")
+	streamer.set_meta("country_seed", _root_seed)
+	streamer.set_meta("country_cell", country.cell)
+	streamer.set_meta("expedition_seed", CountryGeography.page_seed(_root_seed, country.cell))
+	# Stream the arrival bank immediately. Cave space is loaded by the cave controller.
+	get_node("Player").position = _initial.get("mouth_entry", ExpeditionRoute.SPAWN) if _initial.get("delve_site", -1) >= 0 else _initial.get("position", ExpeditionRoute.SPAWN)
 
 
 func _ready() -> void:
 	atlas = world.generator.atlas
 	chapter = _initial.get("chapter", 1)
-	_root_seed = _initial.get("root_seed", world.seed_value)
-	assignment.setup(atlas, world.world_seed, chapter, _initial.get("previous_job", -1))
-	assignment.restore(_initial.get("assignment", {}))
+	assignment.setup(atlas, world.world_seed, chapter, _initial.get("previous_job", -1), _initial.get("job", -1))
+	if _initial.get("mission_chapter", 0) == chapter:
+		assignment.restore(_initial.get("assignment", {}))
+	if not _on_job_sheet() and not (assignment.job == SurveyAssignment.Job.ARM and country.possible_here()):
+		assignment.candidates.clear()
+	assignment.carrying = _initial.get("carrying", false)
+	if assignment.carrying:
+		_mark_delivery_stations()
+	_rescue_pos = _initial.get("rescue_pos", _initial.get("position", atlas.camp))
+	if _initial.has("reached_shelter"):
+		_reached_shelter = _initial.reached_shelter
+	else:
+		# Older logs used the same field for a shelter and the arrival bank.
+		for site: SurveySite in atlas.sites:
+			if site.kind in [&"camp", &"refuge"] and _rescue_pos.distance_to(site.position) <= REACH:
+				_reached_shelter = true
+				break
+	if _initial.has("entry_dir") and not _reached_shelter:
+		_rescue_pos = _initial.position
 	var below_site: int = _initial.get("delve_site", -1)
-	player.position = atlas.sites[below_site].position if below_site >= 0 and below_site < atlas.sites.size() else _initial.get("position", atlas.camp)
+	player.position = _initial.get("mouth_entry", atlas.sites[below_site].position) if below_site >= 0 and below_site < atlas.sites.size() else _initial.get("position", atlas.camp)
 	player.region = world.generator.region_at(player.position)
 	player.bind_terrain(world.sample_surface, world.current_at)
 	player.seed_consumables(world.seed_value)
@@ -92,23 +122,33 @@ func _ready() -> void:
 	add_child(atmosphere)
 	atmosphere.setup(player, $Player / Camera2D, world.world_seed)
 	atmosphere.rock_landed.connect(combat.rock_landed)
-	if assignment.job == SurveyAssignment.Job.ARM:
+	if assignment.job == SurveyAssignment.Job.ARM and country.on_goal_sheet():
 		var kiln := EncounterRoom.new()
 		kiln.exit = assignment.target.position
 		kiln.hazard = kiln.exit + Vector2(-125, -25)
 		kiln.shelter = kiln.exit + SurveyPost.COVER
 		kiln.bounds = Rect2(kiln.exit - Vector2(310, 305), Vector2(620, 610))
 		atmosphere.set_kiln(kiln)
-	discovered = _initial.get("discovered", {0: true})
+	discovered = _initial.get("discovered", {0: true} if country.cell == Vector2i.ZERO else {})
 	catalogue = _initial.get("catalogue", {})
 	rumors = _initial.get("rumors", {})
-	for neighbor: int in atlas.sites[0].neighbors:
-		rumors[neighbor] = true
+	if discovered.has(0):
+		for neighbor: int in atlas.sites[0].neighbors:
+			rumors[neighbor] = true
+	elif _initial.has("entry_dir"):
+		var side: Vector2i = _initial.entry_dir
+		var second := CountryGeography.crossing(_root_seed, country.cell, side, 1)
+		var first := CountryGeography.crossing(_root_seed, country.cell, side, 0)
+		var alternate := int(player.position.distance_squared_to(second) < player.position.distance_squared_to(first))
+		rumors[atlas.port_origin(side, alternate)] = true
+	if assignment.carrying:
+		for id: int in assignment.candidates:
+			rumors[id] = true
 	stock_used = _initial.get("stock", {})
 	_taken_stock = _initial.get("taken_stock", {})
-	_clues = _initial.get("clues", {})
+	_clues = _initial.get("clues", {}) if _initial.get("mission_chapter", 0) == chapter else {}
 	_donations = _initial.get("donations", {})
-	pin = _initial.get("pin", -1)
+	pin = -1 if country.pin != null else _initial.get("pin", -1)
 	_kills = _initial.get("kills", 0)
 	_time = _initial.get("time", 0.0)
 	_last_hp = player.hp
@@ -119,7 +159,7 @@ func _ready() -> void:
 	$"User interface".add_child(hud)
 	hud.chapter = chapter
 	hud.salvage = chapter > 1
-	hud.seed_value = world.seed_value
+	hud.seed_value = _root_seed
 	hud.has_resume = _initial.has("player") and not _auto_start
 	hud.journal_notes = _initial.get("notes", PackedStringArray())
 	hud.visited_regions = _initial.get("regions", 1)
@@ -129,6 +169,7 @@ func _ready() -> void:
 	hud.interaction_requested.connect(interact)
 	hud.map_requested.connect(_toggle_map)
 	hud.site_pinned.connect(_pin_site)
+	hud.country_pinned.connect(_pin_country)
 	hud.upgrades_requested.connect(_toggle_training)
 	hud.upgrade_chosen.connect(_choose_upgrade)
 	hud.continue_requested.connect(_continue_chart)
@@ -152,17 +193,29 @@ func _ready() -> void:
 		_menu_action()
 
 
+func _on_job_sheet() -> bool:
+	return country.on_goal_sheet() if assignment.job == SurveyAssignment.Job.ARM else country.cell == country.job_cell
+
+
+func _mark_delivery_stations() -> void:
+	assignment.candidates.clear()
+	for other: SurveySite in atlas.sites:
+		if other.kind == &"refuge":
+			assignment.candidates.append(other.id)
+			rumors[other.id] = true
+
+
 func _build_posts() -> void:
 	for site: SurveySite in atlas.sites:
 		var post := SurveyPost.new()
-		post.configure(site, site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO)
+		post.configure(site, _on_job_sheet() and site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO)
 		if site.id == 0:
 			for next: int in site.neighbors:
 				post.bearings.append(site.position.direction_to(atlas.sites[next].position))
 		add_child(post)
 		posts[site.id] = post
 		_refresh_post(site)
-		if site == assignment.target and assignment.job == SurveyAssignment.Job.ARM:
+		if country.on_goal_sheet() and site == assignment.target and assignment.job == SurveyAssignment.Job.ARM:
 			var cuff := TrailLandmark.new()
 			cuff.kind = TrailLandmark.Kind.CUFF
 			cuff.position = Vector2(8, 6)
@@ -223,6 +276,10 @@ func _physics_process(delta: float) -> void:
 		return
 	_time += delta
 	if underground.floor_node == null:
+		var step := CountryGeography.from_local(player.position)
+		if step != Vector2i.ZERO:
+			_cross_page(step)
+			return
 		player.region = world.generator.region_at(player.position)
 		hud.visited_regions |= 1 << player.region
 		_group_time -= delta
@@ -230,6 +287,9 @@ func _physics_process(delta: float) -> void:
 			_group_time = 0.22
 			groups.update(player.position, player.level)
 		_find_site()
+		if _site != null and _site.kind in [&"camp", &"refuge"] and player.position.distance_to(_site.position) <= REACH:
+			_rescue_pos = player.position
+			_reached_shelter = true
 		if _site != null and not discovered.has(_site.id):
 			discovered[_site.id] = true
 			for n: int in _site.neighbors:
@@ -283,6 +343,21 @@ func _update_hud() -> void:
 	hud.kills = _kills
 	hud.status = player.get_status_text()
 	hud.mission = assignment.purpose()
+	if assignment.job == SurveyAssignment.Job.RADIO and not _on_job_sheet():
+		hud.mission = "Restore the relays on %s" % SurveyCountry.grid_name(country.job_cell)
+	var surface_at := underground.mouth.position if underground.floor_node != null else player.position
+	var crossing := country.next_pass(surface_at)
+	var bearing_name := ""
+	if crossing.is_finite():
+		var radial := crossing - ExpeditionRoute.SPAWN
+		var axis := Vector2(signf(radial.x), 0) if absf(radial.x) >= absf(radial.y) else Vector2(0, signf(radial.y))
+		bearing_name = SurveyCountry.bearing_name(axis).capitalize() + " crossing"
+	var chart_leads: Array[Vector2i] = []
+	if assignment.job == SurveyAssignment.Job.ARM:
+		chart_leads = country.leads
+	else:
+		chart_leads.append(country.job_cell)
+	hud.set_country(country.cell, country.visited, chart_leads, country.pin, bearing_name, crossing, assignment.job == SurveyAssignment.Job.ARM)
 	hud.set_vitals(player)
 	if underground.floor_node != null:
 		hud.set_chart(atlas, discovered, rumors, assignment.candidates, pin, underground.mouth.position, underground.surface_chalk)
@@ -321,12 +396,12 @@ func _site_action(site: SurveySite) -> String:
 	if assignment.carrying and site.kind == &"refuge":
 		return "Hand the case to Ivo" if assignment.job == SurveyAssignment.Job.MEDICINE else "Bring the scout to shelter"
 	match site.kind:
-		&"camp": return "Talk to Mara"
-		&"relay": return "Service the transmitter" if assignment.job == SurveyAssignment.Job.RADIO else "Listen for a bearing"
+		&"camp": return "Talk to Mara" if country.cell == Vector2i.ZERO else "Read the surveyor’s route book"
+		&"relay": return "Service the transmitter" if _on_job_sheet() and assignment.job == SurveyAssignment.Job.RADIO else "Listen for a bearing"
 		&"refuge": return "Ask Ivo about the tracks"
 		&"den": return "Survey the cave mouth · rope to the west"
 		&"village": return "Inspect the freight table"
-		_: return "Free the sleeve from the winch" if site == assignment.target and assignment.job == SurveyAssignment.Job.ARM else "Inspect the old winch"
+		_: return "Free the sleeve from the winch" if country.on_goal_sheet() and site == assignment.target and assignment.job == SurveyAssignment.Job.ARM else "Inspect the old winch"
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -374,7 +449,7 @@ func interact() -> void:
 				hud.notify("Blood sample filed   +12 XP")
 	elif assignment.carrying and site.kind == &"refuge":
 		_finish(true)
-	elif assignment.job == SurveyAssignment.Job.RADIO and site.kind == &"relay":
+	elif _on_job_sheet() and assignment.job == SurveyAssignment.Job.RADIO and site.kind == &"relay":
 		if not assignment.searched.has(site.id):
 			assignment.searched[site.id] = true
 			assignment.candidates.erase(site.id)
@@ -388,7 +463,7 @@ func interact() -> void:
 				hud.notify("First mast online. The other station is on your chart.")
 		else:
 			hud.notify("This mast is already transmitting.")
-	elif site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO:
+	elif _on_job_sheet() and site == assignment.target and assignment.job != SurveyAssignment.Job.RADIO:
 		if assignment.job == SurveyAssignment.Job.ARM:
 			_finish(true)
 		elif not assignment.carrying:
@@ -396,22 +471,28 @@ func interact() -> void:
 			assignment.searched[site.id] = true
 			_scout.visible = assignment.job == SurveyAssignment.Job.RESCUE
 			_scout.position = player.position
-			assignment.candidates.clear()
-			for other: SurveySite in atlas.sites:
-				if other.kind == &"refuge":
-					rumors[other.id] = true
-					assignment.candidates.append(other.id)
+			_mark_delivery_stations()
 			_record("The return addresses are on the field chart. Either refuge can take us in.")
 			hud.notify("Refuges marked on your chart")
 	elif site.kind in [&"relay", &"refuge"]:
 		_read_clue(site)
 	elif site.kind == &"camp":
-		_talk("Mara", "Four parties left by different trails. Open your field map with M and pin a bearing. The radio operators took readings. Ivo knows what the search parties saw. Either can help you choose where to spend your blood.")
+		var speaker := "Mara" if country.cell == Vector2i.ZERO else "Route book"
+		if assignment.job == SurveyAssignment.Job.ARM:
+			_talk(speaker, "The salvage train went far %s, across several watersheds. A relay has its last signal. A refuge has the matching freight report. Use M, then C, to mark a district. Look for pale crossings when a channel cuts the trail. Pack food before you leave." % country.broad_bearing())
+		else:
+			_talk(speaker, "Your commission was logged in %s. The country map keeps your way back. Survey camps and refuges carry provisions." % SurveyCountry.grid_name(country.job_cell))
 	else:
 		if not assignment.searched.has(site.id):
 			assignment.searched[site.id] = true
 			assignment.candidates.erase(site.id)
 			var note := site.title + " has already been searched."
+			if assignment.job == SurveyAssignment.Job.ARM and site.kind == &"ruin":
+				if not _on_job_sheet() and country.possible_here() and _searched_all_kilns():
+					country.rule_out_here()
+					note = "All four kilns here are empty. This district is ruled out."
+				else:
+					note = "Empty winch at %s. No sign of the sleeve." % site.title
 			_record(note)
 			hud.notify(note)
 		else:
@@ -419,6 +500,13 @@ func interact() -> void:
 	_refresh_post(site)
 	_update_hud()
 	_save()
+
+
+func _searched_all_kilns() -> bool:
+	for site: SurveySite in atlas.sites:
+		if site.kind == &"ruin" and not assignment.searched.has(site.id):
+			return false
+	return true
 
 
 func _space_changed() -> void:
@@ -445,6 +533,12 @@ func _cave_guard_fell(_kind: StringName, _at: Vector2, by_player: bool) -> void:
 
 
 func _read_clue(site: SurveySite) -> void:
+	if assignment.job == SurveyAssignment.Job.ARM:
+		_read_arm_report(site)
+		return
+	if not _on_job_sheet() and not assignment.carrying:
+		_talk("Route book", "The assignment is on sheet %s. Mark it on the country map." % SurveyCountry.grid_name(country.job_cell))
+		return
 	if assignment.job == SurveyAssignment.Job.RADIO:
 		for id: int in assignment.candidates:
 			rumors[id] = true
@@ -465,6 +559,33 @@ func _read_clue(site: SurveySite) -> void:
 		player.grant_xp(8)
 	_record(note)
 	_talk("Field receiver" if site.kind == &"relay" else "Ivo", note + " The bearings are pencilled on your map.")
+
+
+func _read_arm_report(site: SurveySite) -> void:
+	var radio := site.kind == &"relay"
+	country.listen(radio)
+	var locations := PackedStringArray()
+	for cell: Vector2i in country.leads:
+		locations.append(SurveyCountry.grid_name(cell))
+	var reading := "The last radio fix" if radio else "The freight party’s tracks"
+	var note := "%s puts the lost winch in %s." % [reading, " or ".join(locations)]
+	if country.leads.size() == 1:
+		note = "The search points to %s." % locations[0]
+	if country.possible_here():
+		assignment.narrow(radio)
+		var kilns := PackedStringArray()
+		for id: int in assignment.candidates:
+			rumors[id] = true
+			kilns.append(atlas.sites[id].title)
+		if not kilns.is_empty():
+			note += " On this sheet, inspect %s." % " or ".join(kilns)
+	else:
+		assignment.candidates.clear()
+	if not _clues.has(site.id):
+		_clues[site.id] = true
+		player.grant_xp(8)
+	_record(note)
+	_talk("Field receiver" if radio else "Ivo", note + " Open the map with M, then C for the country sheet.")
 
 
 func _taken_at(site: SurveySite) -> PackedInt32Array:
@@ -519,7 +640,7 @@ func _record(note: String) -> void:
 
 func _file_specimen(site: SurveySite) -> void:
 	var category := [&"den", &"village", &"ruin"].find(site.kind)
-	if category < 0:
+	if category < 0 or site.region == 0:
 		return
 	var index := Vector2i(site.region, category)
 	if catalogue.has(index):
@@ -586,8 +707,20 @@ func _toggle_training() -> void:
 func _pin_site(id: int) -> void:
 	if id == -1 or (id >= 0 and id < atlas.sites.size() and (discovered.has(id) or rumors.has(id))):
 		pin = id
+		if id >= 0:
+			country.pin = null
 		_update_hud()
 		_save()
+
+
+func _pin_country(cell: Vector2i) -> void:
+	if cell == country.pin:
+		country.pin = null
+	elif country.can_pin(cell):
+		country.pin = cell
+		pin = -1
+	_update_hud()
+	_save()
 
 
 func _toggle_map() -> void:
@@ -625,7 +758,8 @@ func _recover_at_camp() -> void:
 			player.inventory.remove_item(slot)
 	if underground.floor_node != null:
 		underground.leave()
-	player.position = atlas.camp
+	player.position = _rescue_pos
+	player.region = world.generator.region_at(_rescue_pos)
 	player.reset_physics_interpolation()
 	$Player / Camera2D.reset_smoothing()
 	player.hp = player.max_hp * 0.70
@@ -633,12 +767,18 @@ func _recover_at_camp() -> void:
 	player.inventory.add_item(Item.supply(&"fresh_meat"))
 	if assignment.carrying:
 		assignment.carrying = false
-		assignment.searched.erase(assignment.target.id)
-		assignment.candidates = PackedInt32Array([assignment.target.id])
+		if _on_job_sheet():
+			assignment.searched.erase(assignment.target.id)
+			assignment.candidates = PackedInt32Array([assignment.target.id])
+		elif country.pages.has(country.job_cell):
+			var origin: Dictionary = country.pages[country.job_cell]
+			# The lost cargo/scout returns to its original site ready for a new attempt.
+			origin.erase("assignment")
+			assignment.candidates.clear()
 		_scout.hide()
 	_initial.erase("fallen")
 	_screen(ExpeditionHUD.Screen.PLAY)
-	_record("Mara carried me home. My supplies lie where I fell.")
+	_record("The search party brought me back to my last safe footing. My supplies lie where I fell.")
 	_save()
 
 
@@ -661,6 +801,47 @@ func _finish(won: bool) -> void:
 	_save()
 
 
+func _capture_page(archives: Dictionary) -> Dictionary:
+	var below := underground.floor_node != null
+	return {"mission_chapter": chapter, "assignment": assignment.snapshot(), "groups": groups.snapshot(),
+		"discovered": discovered, "rumors": rumors, "stock": stock_used, "taken_stock": _taken_stock,
+		"clues": _clues, "donations": _donations, "pin": pin, "rescue_pos": _rescue_pos, "reached_shelter": _reached_shelter,
+		"chalk": underground.surface_chalk if below else player.chalk_mark, "floors": underground.snapshot(),
+		"drops": country.file_surface_drops(underground.surface_drops if below else underground.collect_drops(), archives)}
+
+
+func _global_record() -> Dictionary:
+	return {"seed": CountryGeography.page_seed(_root_seed, country.cell), "root_seed": _root_seed,
+		"country": country.snapshot(), "chapter": chapter, "job": int(assignment.job),
+		"previous_job": _initial.get("previous_job", -1), "carrying": assignment.carrying,
+		"player": player.snapshot_progression(), "catalogue": catalogue, "time": _time,
+		"kills": _kills, "notes": hud.journal_notes, "regions": hud.visited_regions}
+
+
+func _capture_record() -> Dictionary:
+	var data := _global_record()
+	# Live pickups may still roll or be reclaimed between saves. File them in the snapshot only.
+	var archives := country.pages.duplicate()
+	data.country.pages = archives
+	data.merge(_capture_page(archives))
+	return data
+
+
+func _cross_page(step: Vector2i) -> void:
+	var bank := CountryGeography.wrap_local(player.position, step)
+	country.pages[country.cell] = _capture_page(country.pages)
+	country.cell += step
+	country.visited[country.cell] = true
+	if country.pin == country.cell:
+		country.pin = null
+	var data: Dictionary = country.pages.get(country.cell, {})
+	country.pages.erase(country.cell)
+	data.merge(_global_record(), true)
+	data.position = bank
+	data.entry_dir = Vector2i(-step.x, 0) if step.x != 0 else Vector2i(0, -step.y)
+	_transfer(data)
+
+
 func _continue_chart() -> void:
 	if hud.screen != ExpeditionHUD.Screen.VICTORY:
 		return
@@ -669,10 +850,12 @@ func _continue_chart() -> void:
 	next_player.stamina = ExpeditionPlayer.stamina_capacity(next_player.hp)
 	next_player.exhausted = false
 	next_player.recovery = 0.0
-	if player.region == 4:
-		next_player.ward = false
-	var seed_rng := world.world_seed.make_rng("next_sheet_%d" % chapter)
-	var data := {"seed": seed_rng.randi(), "root_seed": _root_seed, "chapter": chapter + 1, "previous_job": int(assignment.job), "player": next_player, "catalogue": catalogue.duplicate()}
+	country.job_cell = country.cell
+	country.pin = null
+	var data := _capture_record()
+	data.erase("job")
+	data.merge({"chapter": chapter + 1, "previous_job": int(assignment.job), "carrying": false,
+		"player": next_player, "position": player.position, "pin": -1}, true)
 	_transfer(data)
 
 
@@ -684,23 +867,20 @@ func _fresh_chart() -> void:
 func _transfer(data: Dictionary) -> void:
 	_active = false
 	get_tree().root.set_meta(TRANSFER, data)
-	get_tree().paused = false
-	get_tree().reload_current_scene()
+	get_tree().paused = true
+	get_tree().call_deferred("reload_current_scene")
 
 
 func _save() -> void:
 	if not _active or _ephemeral:
 		return
-	var below := underground.floor_node != null
-	var drops := underground.surface_drops if below else underground.collect_drops()
-	var data := {"seed": world.seed_value, "root_seed": _root_seed, "chapter": chapter, "position": player.position,
-		"player": player.snapshot_progression(), "chalk": underground.surface_chalk if below else player.chalk_mark, "assignment": assignment.snapshot(),
-		"groups": groups.snapshot(), "discovered": discovered, "rumors": rumors, "notes": hud.journal_notes, "catalogue": catalogue,
-		"regions": hud.visited_regions, "stock": stock_used, "taken_stock": _taken_stock, "clues": _clues, "donations": _donations, "pin": pin, "time": _time,
-		"previous_job": _initial.get("previous_job", -1),
-		"floors": underground.snapshot(), "delve_site": underground.mouth.id if below else -1,
-		"depth": underground.floor_node.depth if below else 0,
-		"kills": _kills, "fallen": player.hp <= 0.0, "drops": drops}
+	var data := _capture_record()
+	data.position = player.position
+	data.fallen = player.hp <= 0.0
+	if underground.floor_node != null:
+		data.delve_site = underground.mouth.id
+		data.depth = underground.floor_node.depth
+		data.mouth_entry = underground.entry_at
 	if not FieldLog.write_slot(data):
 		hud.notify("Field log could not be saved.")
 

@@ -9,6 +9,7 @@ const SLEEP := 1420.0
 const POSTS := [Vector2(-127, -44), Vector2(59, -156), Vector2(-157, 114)]
 ## Each entry is one coherent pack. The third role only appears in guarded territory.
 const DEN_PACKS := {
+	0: [[&"wolf", &"spider", &"wolf"], [&"spider", &"wolf", &"spider"]],
 	1: [[&"marsh_flower", &"spider", &"wolf"], [&"wolf", &"spider", &"marsh_flower"], [&"spider", &"marsh_flower", &"spider"]],
 	2: [[&"arctic_wolf", &"arctic_wolf", &"ice_spirit"], [&"ice_spirit", &"arctic_spider", &"arctic_wolf"], [&"arctic_spider", &"ice_spirit", &"arctic_spider"]],
 	3: [[&"rock_beetle", &"rocky_spider", &"rocky_wolf"], [&"rocky_wolf", &"rocky_wolf", &"rock_beetle"], [&"rocky_spider", &"rock_beetle", &"rocky_wolf"]],
@@ -141,7 +142,7 @@ func restore(state: Dictionary) -> void:
 
 
 func _original_pack(site: SurveySite) -> Array:
-	var residents := [[], [&"marsh_flower", &"spider"], [&"arctic_wolf", &"ice_spirit"], [&"rock_beetle", &"rocky_spider"], [&"lava_spirit", &"rock_beetle"]]
+	var residents := [[&"wolf", &"spider"], [&"marsh_flower", &"spider"], [&"arctic_wolf", &"ice_spirit"], [&"rock_beetle", &"rocky_spider"], [&"lava_spirit", &"rock_beetle"]]
 	var rng := _world.make_rng("watch_%d" % site.id)
 	var count := 3 if site.risk >= 2 else 2
 	var residents_here := []

@@ -74,7 +74,15 @@ func _training(player: ExpeditionPlayer, combat: Node2D) -> void:
 	for i: int in 20:
 		player._physics_process(1.0 / 60.0)
 	_check(is_equal_approx(player._walking_velocity.x, ExpeditionPlayer.SPEED * 1.03), "movement rank increases actual walking speed")
+	player.upgrade_ranks[3] = 90
+	for i: int in 70:
+		player._physics_process(1.0 / 60.0)
+	_check(is_equal_approx(player._walking_velocity.x, ExpeditionPlayer.DODGE_SPEED), "high movement ranks retain the ground-speed limit while accelerating")
 	Input.action_release("right")
+	for i: int in 26:
+		player._physics_process(1.0 / 60.0)
+	_check(player._walking_velocity.is_zero_approx(), "a veteran stops within the normal braking distance")
+	player.upgrade_ranks[3] = 1
 
 
 func _monsters(player: ExpeditionPlayer, combat: Node2D) -> void:

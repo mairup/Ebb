@@ -334,14 +334,14 @@ func _render_cell(cell: Vector2i) -> void:
 			_contacts[cell] = Vector4i(tl, tr, bl, br)
 		else:
 			_contacts.erase(cell)
-		# Each coat extends under all higher coats. A base chosen on the other
-		# side of a tile edge then meets the same material at the shared corners.
-		var remaining := ordinary
+		# Only a material's own corners supply paint. Normalize over those
+		# corners and the coats beneath, so a far corner vanishes at a shared edge.
+		var painted := 0
 		for biome: int in biomes:
-			var coat := ALL_CORNERS if count == 0 else remaining
-			var support := ALL_CORNERS if count == 0 else ordinary
+			painted |= masks[biome]
+			var coat := ALL_CORNERS if count == 0 else masks[biome]
+			var support := ALL_CORNERS if count == 0 else painted
 			_layers[count].set_cell(cell, 0, Vector2i(support - 1, 0), _ground_variant(biome, coat))
-			remaining &= ~masks[biome]
 			count += 1
 		# Normalizing each coat by its available ground keeps its edge independent
 		# of the other tile's far corners. Water then covers the finished bank.

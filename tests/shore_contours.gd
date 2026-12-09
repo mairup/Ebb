@@ -88,6 +88,16 @@ func _run() -> void:
 	# Left support TL/TR/BL = 7 and bank coat TR = 2. At the shared edge, both
 	# reduce to TR, giving full bank coverage just like the right underpainting.
 	_check(roundi(left.modulate.a * 255.0) == 0x72 and is_equal_approx(right.modulate.a, 1.0), "shared bank colour at a third material")
+	# The shared edge is grass to bank. Rocky ground on the two far-left
+	# corners has zero weight anywhere along this edge on either side.
+	grid.set_cells({Vector2i(0, 0): BiomeData.Biome.ROCKY, Vector2i(0, 1): BiomeData.Biome.ROCKY,
+		Vector2i(1, 0): BiomeData.Biome.GRASS, Vector2i(1, 1): BiomeData.Biome.RIVER_BANK,
+		Vector2i(2, 0): BiomeData.Biome.GRASS, Vector2i(2, 1): BiomeData.Biome.RIVER_BANK})
+	var rock := grid._layers[1].get_cell_tile_data(Vector2i(1, 1))
+	var left_bank := grid._layers[2].get_cell_tile_data(Vector2i(1, 1))
+	var right_bank := grid._layers[1].get_cell_tile_data(Vector2i(2, 1))
+	_check(roundi(rock.modulate.a * 255.0) == 0x75, "distant rock contributes no paint to the shared edge")
+	_check(roundi(left_bank.modulate.a * 255.0) == 0xf8 and roundi(right_bank.modulate.a * 255.0) == 0xfc, "grass and gravel agree across the shared edge")
 	grid.free()
 	world.free()
 	print("Shore contours and streamed movement samples: %d failures." % failures)

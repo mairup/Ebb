@@ -11,6 +11,15 @@ const BLOOD := Color("#973923")
 const LINEN := Color("#fff1cc")
 const BRASS := Color("#e0b678")
 const SLIP := Color("#2a3023")
+# The writing sits between the torn binding and the right seam of the linen.
+const DRESSING_RECT := Rect2(17, 15, 419, 173)
+const BLOOD_SWATCH := Rect2(108, 89, 282, 20)
+const BRUSH_EDGE: Array[Vector2] = [
+	Vector2(0, 0.58), Vector2(0.03, 0.28), Vector2(0.14, 0.17), Vector2(0.30, 0.21),
+	Vector2(0.48, 0.08), Vector2(0.68, 0.13), Vector2(0.83, 0.03), Vector2(0.96, 0.12),
+	Vector2(0.87, 0.29), Vector2(1, 0.23), Vector2(0.95, 0.42), Vector2(0.82, 0.53),
+	Vector2(0.97, 0.54), Vector2(0.91, 0.73), Vector2(0.74, 0.84), Vector2(0.58, 0.77),
+	Vector2(0.38, 0.96), Vector2(0.22, 0.89), Vector2(0.08, 1), Vector2(0.01, 0.78)]
 const MAP_TAG := Vector2(35, 1002)
 const JOURNAL_TAG := Vector2(182, 1002)
 const TRAINING_TAG := Vector2(33, 214)
@@ -18,8 +27,6 @@ var prompt_rect := Rect2()
 
 var _blood := -1.0
 var _breath := -1.0
-var _research := 0.0
-var _level := -1
 var _needle := NAN
 var _site := ""
 var _site_age := 0.0
@@ -27,15 +34,13 @@ var _prompt := ""
 var _prompt_age := 0.0
 
 
-func advance(delta: float, blood: float, breath: float, progress: float, level: int, bearing: Vector2, site: String, prompt: String) -> void:
+func advance(delta: float, blood: float, breath: float, bearing: Vector2, site: String, prompt: String) -> void:
 	if _blood < 0:
 		_blood = blood
 		_breath = breath
 	var ease_amount := 1.0 - exp(-10.0 * delta)
 	_blood = lerpf(_blood, blood, ease_amount)
 	_breath = lerpf(_breath, breath, ease_amount)
-	_research = 0.0 if _level != level else lerpf(_research, progress, ease_amount)
-	_level = level
 	if bearing.is_zero_approx():
 		_needle = NAN
 	elif is_nan(_needle):
@@ -48,32 +53,44 @@ func advance(delta: float, blood: float, breath: float, progress: float, level: 
 	_prompt = prompt
 
 
-func condition(hud: Control, heading: Font, body: Font, hp: float, maximum: float, stamina: float, ceiling: float, level: int, xp: int, needed: int, hurt: float) -> void:
+func condition(hud: Control, heading: Font, body: Font, hurt: float) -> void:
 	var jostle := Vector2(2.4 * hurt * sin(hurt * TAU), 0)
-	hud.draw_texture_rect(DRESSING, Rect2(Vector2(17, 15) + jostle, Vector2(463, 191)), false)
-	var x := 109.0 + jostle.x
-	_text(hud, heading, Vector2(x, 77), "Blood", 29, INK)
-	var digits := "%d / %d" % [ceili(hp), roundi(maximum)]
-	_fitted(hud, heading, Vector2(x + 101, 77), digits, 37, 225, BLOOD, HORIZONTAL_ALIGNMENT_RIGHT)
-	_stroke(hud, Vector2(x, 92), 327, 14, maxf(0, _blood), BLOOD)
-	_text(hud, body, Vector2(x, 133), "Stamina", 24, INK)
-	_stroke(hud, Vector2(x + 100, 120), 123, 7, maxf(0, _breath), Color("#4c6048"))
-	hud.draw_string(body, Vector2(x + 230, 132), "%d/%d" % [roundi(stamina), roundi(ceiling)], HORIZONTAL_ALIGNMENT_RIGHT, 96, 22, SOFT_INK)
-	_text(hud, heading, Vector2(x, 162), "Level %d" % level, 24, INK)
-	_stroke(hud, Vector2(x + 100, 151), 123, 6, _research, Color("#966126"))
-	hud.draw_string(body, Vector2(x + 222, 161), "%d/%d XP" % [xp, needed], HORIZONTAL_ALIGNMENT_RIGHT, 104, 20, SOFT_INK)
+	var dressing := Rect2(DRESSING_RECT.position + jostle, DRESSING_RECT.size)
+	hud.draw_texture_rect(DRESSING, dressing, false)
+	_text(hud, heading, Vector2(106, 79) + jostle, "Blood", 34, INK)
+	var pulse := "steady pulse"
+	if _blood <= 0.25:
+		pulse = "faint pulse"
+	elif _blood <= 0.5:
+		pulse = "weak pulse"
+	hud.draw_string(FieldLedger.HAND, Vector2(212, 77) + jostle, pulse, HORIZONTAL_ALIGNMENT_RIGHT, 177, 24, BLOOD)
+	_blood_wash(hud, dressing, 1.0, Color("#6a483d58"))
+	_blood_wash(hud, dressing, clampf(_blood, 0, 1), Color("#a83e32"))
+	_text(hud, body, Vector2(107, 148) + jostle, "Breath", 27, INK)
+	# Ten backstitches form a single olive thread. The empty needle holes remain visible.
+	for stitch: int in 10:
+		var start := Vector2(211 + stitch * 17, 138 + sin(stitch * 1.1) * 1.5) + jostle
+		var end := start + Vector2(13, -4 + cos(stitch * 1.7))
+		hud.draw_line(start, end, Color("#71634a99"), 1.3, true)
+		hud.draw_circle(start, 1.9, SOFT_INK, true, -1.0, true)
+		var sewn := clampf(_breath * 10 - stitch, 0, 1)
+		if sewn > 0.01:
+			var tip := start.lerp(end, sewn)
+			hud.draw_line(start, tip, Color("#414a34"), 4.5, true)
+			hud.draw_line(start + Vector2.UP, tip + Vector2.UP, Color("#778460"), 1.4, true)
 
 
-func _stroke(hud: Control, p: Vector2, w: float, h: float, amount: float, color: Color) -> void:
-	# Two strokes of dry pigment sit on the cloth. Short tick marks survive a low reserve.
-	hud.draw_line(p + Vector2(1, h * 0.5), p + Vector2(w, h * 0.5 - 1), Color("#7963497f"), h)
-	var n := w * clampf(amount, 0.0, 1.0)
-	if n >= 1.0:
-		hud.draw_line(p + Vector2(0, h * 0.49), p + Vector2(n, h * 0.45), color, h)
-		hud.draw_line(p + Vector2(0, 2), p + Vector2(n, 1), color.lightened(0.18), 1.0)
-	for i: int in range(1, 5):
-		var tick := p + Vector2(w * float(i) / 5.0, h + 1)
-		hud.draw_line(tick, tick + Vector2(0, 3), SOFT_INK, 1)
+func _blood_wash(hud: Control, dressing: Rect2, amount: float, tint: Color) -> void:
+	if BLOOD_SWATCH.size.x * amount < 1:
+		return
+	var points := PackedVector2Array()
+	var uv := PackedVector2Array()
+	for edge: Vector2 in BRUSH_EDGE:
+		var on_cloth := BLOOD_SWATCH.position - DRESSING_RECT.position + BLOOD_SWATCH.size * Vector2(edge.x * amount, edge.y)
+		points.append(dressing.position + on_cloth)
+		uv.append(on_cloth / dressing.size)
+	# Sample the original cloth at each point so folds and threads continue through the ink.
+	hud.draw_polygon(points, PackedColorArray([tint]), uv, DRESSING)
 
 
 func course(hud: Control, heading: Font, body: Font, region_name: String, chapter: int, mission: String, bearing: String, sheet: String = "") -> void:
@@ -91,10 +108,10 @@ func course(hud: Control, heading: Font, body: Font, region_name: String, chapte
 		hud.draw_colored_polygon(PackedVector2Array([pivot - along * 22, pivot + side * 4.5, pivot - side * 4.5]), LINEN)
 	hud.draw_circle(pivot, 3.1, BRASS)
 	var left := r.position.x + 123.0
-	_fitted(hud, body, Vector2(left, 64), "%s   ·   %s" % [region_name, sheet if not sheet.is_empty() else "Survey %d" % chapter], 21, 365, BRASS)
-	_fitted(hud, heading, Vector2(left, 104), mission, 33, 359, LINEN)
-	var direction := bearing if not bearing.is_empty() else "No pin · M to choose a destination"
-	_fitted(hud, body, Vector2(left, 135), direction, 20, 365, Color("#e9dbb9"))
+	_fitted(hud, FieldLedger.HAND, Vector2(left, 64), "%s   ·   %s" % [region_name, sheet if not sheet.is_empty() else "Survey %d" % chapter], 24, 365, BRASS)
+	_fitted(hud, heading, Vector2(left, 101), mission, 33, 359, LINEN)
+	var direction := bearing if not bearing.is_empty() else "Choose a bearing on the map (M)"
+	_fitted(hud, body, Vector2(left, 128), direction, 21, 365, Color("#e9dbb9"))
 
 
 func field_notes(hud: Control, heading: Font, body: Font, status: String, points: int, message: String, message_left: float, sheltered: bool) -> void:
@@ -146,9 +163,11 @@ func _slip(hud: Control, heading: Font, body: Font, at: Vector2, key: String, wo
 	var bounds := tag_rect(body, at, key, words, pixels)
 	_ribbon(hud, bounds)
 	if not key.is_empty():
-		hud.draw_circle(at + Vector2(29, 23), 14, Color("#b5a078"))
-		hud.draw_circle(at + Vector2(29, 23), 11.6, Color("#ddc59b"))
-		hud.draw_string(heading, at + Vector2(16, 29), key, HORIZONTAL_ALIGNMENT_CENTER, 26, 20, INK)
+		var tab := Rect2(at + Vector2(12, 8), Vector2(32, 29))
+		hud.draw_texture_rect_region(DRESSING, tab, Rect2(256, 91, 54, 46))
+		hud.draw_line(tab.position + Vector2(1, 3), tab.position + Vector2(5, 1), SOFT_INK, 1.4, true)
+		hud.draw_line(tab.end - Vector2(5, 1), tab.end - Vector2(1, 4), SOFT_INK, 1.4, true)
+		hud.draw_string(heading, tab.position + Vector2(0, 22), key, HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, 23, INK)
 	_text(hud, body, at + Vector2(56 if not key.is_empty() else 17, 31), words, pixels, LINEN)
 	return bounds
 
@@ -166,8 +185,8 @@ func _text(hud: Control, font: Font, at: Vector2, words: String, pixels: int, co
 	hud.draw_string(font, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
-func _fitted(hud: Control, font: Font, at: Vector2, words: String, preferred: int, width: float, color: Color, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
+func _fitted(hud: Control, font: Font, at: Vector2, words: String, preferred: int, width: float, color: Color) -> void:
 	var pixels := preferred
 	while pixels > 17 and font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1
-	hud.draw_string(font, at, words, alignment, width, pixels, color)
+	hud.draw_string(font, at, words, HORIZONTAL_ALIGNMENT_LEFT, width, pixels, color)

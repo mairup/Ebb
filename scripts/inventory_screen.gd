@@ -10,11 +10,8 @@ const PASSIVES := [&"gold_star", &"sickle_cell", &"fridge_magnet", &"blood_ring"
 const INK := Color("#352a1e")
 const STAMP := Color("#593421")
 const THREAD := Color("#efe1b4")
-const IDENTIFIER_WIDTH := 239
+const IDENTIFIER_WIDTH := 239 # Width of the cloth label inside its stitched border.
 var _inventory: PlayerInventory
-var _title := SystemFont.new()
-var _body := SystemFont.new()
-var _stamp := SystemFont.new()
 var _previous: Array[Item] = []
 var _selected := -1
 var _lifts := PackedFloat32Array([0,0,0,0,0])
@@ -24,12 +21,6 @@ var _tuck_motion: Array[Tween] = [null,null,null,null,null]
 
 
 func _ready() -> void:
-	_title.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
-	_title.font_weight = 700
-	_body.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
-	_body.font_weight = 600
-	_stamp.font_names = PackedStringArray(["Consolas", "DejaVu Sans Mono", "monospace"])
-	_stamp.font_weight = 700
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null:
 		_inventory = player.get_node("Inventory") as PlayerInventory
@@ -86,36 +77,29 @@ func _draw() -> void:
 
 
 func _identifier(item: Item) -> void:
-	var mode := "F USE"
+	var action := "1–5   Choose pocket"
 	var name_text := "Empty pocket"
-	var details := "Walk over a supply to pack it."
-	if item == null:
-		mode = "1–5 PICK"
-	else:
+	var details := "Walk over supplies to pack them."
+	if item != null:
 		name_text = item.item_name
-		details = item.description.trim_prefix("Carried · ")
+		details = item.description
+		action = "F   Use"
+		if item.kind in Item.FOODS or item.kind in [&"carrot", &"frozen_berry", &"dragon_fruit", &"garlic"]:
+			action = "F   Eat"
 		if item.kind in PASSIVES:
-			mode = "CARRIED"
+			action = "Works while carried"
 		match item.kind:
-			&"sickle_cell": details = "Hit two foes per shot. +20% blood drain."
-			&"blood_ring": details = "Third hit triples damage. Misses cost 5 HP."
-			&"gold_star": details = "+20% XP from enemies."
-			&"chalk":
-				mode = "F MARK"
-				details = "Move the ground and map mark here."
+			&"soda_can": action = "F   Drink"
+			&"chalk": action = "F   Mark this spot"
 			&"":
-				mode = "G DROP"
-				details = "Press Q to throw this item."
-	var packed := PlayerInventory.MAX_SLOTS - _inventory.inventory_array.count(null)
-	draw_string(_stamp, Vector2(36,39), "%d/5 PACKED  ·  %s" % [packed,mode], HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, 18, STAMP)
-	var heading_font := 27
-	while heading_font > 21 and _title.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT,-1,heading_font).x > IDENTIFIER_WIDTH:
-		heading_font -= 1
-	draw_string(_title, Vector2(35,68), name_text, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, heading_font, INK)
-	var body_font := 21
-	while body_font > 17 and _body.get_multiline_string_size(details,HORIZONTAL_ALIGNMENT_LEFT,IDENTIFIER_WIDTH,body_font).y > 56:
-		body_font -= 1
-	draw_multiline_string(_body, Vector2(36,94), details, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, body_font, 2, INK)
+				action = "G   Drop"
+				details = "Use Q to throw it."
+	draw_string(FieldLedger.HEADING, Vector2(37, 51), name_text, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, 29, INK)
+	var print_size := 21
+	while print_size > 16 and FieldLedger.BODY.get_multiline_string_size(details, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, print_size).y > 52:
+		print_size -= 1
+	draw_multiline_string(FieldLedger.BODY, Vector2(38, 77), details, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, print_size, 2, INK)
+	draw_string(FieldLedger.HAND, Vector2(38, 123), action, HORIZONTAL_ALIGNMENT_LEFT, IDENTIFIER_WIDTH, 22, STAMP)
 
 
 func _pocket(slot: int) -> void:
@@ -148,4 +132,4 @@ func _pocket(slot: int) -> void:
 		draw_colored_polygon(tail, Color(THREAD,clampf(lift,0.0,1.0)))
 		draw_dashed_line(Vector2(left+3,105),Vector2(left+23,105),Color(STAMP,clampf(lift,0.0,1.0)),1.0,3.0)
 	var digit_color := THREAD.lerp(INK,clampf(lift,0.0,1.0))
-	draw_string(_stamp, Vector2(left,label_y), digit, HORIZONTAL_ALIGNMENT_CENTER, 26, 21, digit_color)
+	draw_string(FieldLedger.HAND, Vector2(left,label_y), digit, HORIZONTAL_ALIGNMENT_CENTER, 26, 24, digit_color)

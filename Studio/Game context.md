@@ -5,4 +5,6 @@ The normal entry point is `scenes/game.tscn` and `scripts/expedition.gd`. Surfac
 
 On seed 2026, Reed Burrows hosts the Fen Matriarch and Reed Heron. Fault Hollow hosts the Fault Bellkeeper and Shale Moth. Deep galleries have a boss at the specimen case every third floor. The field compass shows a needle when a marked destination gives it a bearing. The arm-search objective follows the evidence from the relay and refuge.
 
+In the field, blood appears as a brushstroke on the dressing. Breath appears as a row of stitches. The journal holds the exact values and training marks. The game bundles Radley for titles and italic notes and Spectral for reading text. The map, inventory, encounter labels and training cards use the same lettering.
+
 Consult the repository README and FIELD-GUIDE for controls, progression and playtest commands. Use AGENTS.md for engine conventions and verification requirements. The Windows export preset targets ../Playtest/Backcountry/Ebb-Backcountry.exe.

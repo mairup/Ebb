@@ -36,6 +36,8 @@ godot --headless --fixed-fps 60 --path . --script res://tests/expedition_playtes
 - **Sredstva (grafika, glasba, zvočni učinki): CC BY-SA 4.0** — GPL pokriva samo kodo,
   zato so ustvarjalna sredstva licencirana ločeno (Creative Commons
   Attribution-ShareAlike 4.0: atribucija obvezna, izpeljana dela pod isto licenco).
+- Pisavi Radley in Spectral sta priloženi pod licenco SIL Open Font License 1.1.
+  Avtorji in besedili licenc so navedeni v [zaslugah](CREDITS.md).
 - **Pogon:** Godot Engine je licenciran MIT in je združljiv z GPL; obvestilo o
   avtorskih pravicah je v [`CREDITS.md`](CREDITS.md).
 

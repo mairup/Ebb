@@ -42,3 +42,19 @@ The final Windows executable ran on an RTX 3070 with OpenGL and WASAPI. From Mar
 The release check used headless import and startup, the seed-2026 campaign in the README and all 16 scripts in `tests/`. We also launched the standalone executable and a copy extracted from the full ZIP. Both ZIPs passed integrity checks and contained the same executable hash. The baseline and final Godot logs both reported a Windows root certificate store diagnostic. The playtest ran offline.
 
 The remaining playtest question is whether a first-time player can recognize the Bellkeeper’s safe center and react to the warning during overlapping footsteps. On seed 2026, try Fault Hollow after Reed Burrows and record the first attempted dodge.
+
+## 2026-12-09 · Field dressing, lettering and ground materials
+
+On branch `playable-expedition`, the Windows game was exported from revision `c4a8393` with Godot 4.7. Its executable SHA-256 is `b5d16f338dc7361eeffd39284bd68a654e0cc64612e87d33426bd232efab7cc6`.
+
+| Owner | Change and observed result |
+| --- | --- |
+| Field HUD | A brushstroke on the linen dressing follows blood. Ten stitches show available breath and open into needle holes as the player sprints. All twenty pocket descriptions fit within two lines with the bundled type. [Field view](Playtest/Dressing-and-ground.png) |
+| Integration | Radley titles and italic notes sit alongside Spectral reading text across the game. Exact reserves and research marks moved into the journal. Training cards give the benefit in plain language and retain the numerical gain. [Field journal](Playtest/Field-journal.png) |
+| Terrain | Two material swatches combine in each outdoor surface. Meadow grass breaks through fallen leaves, snow covers fractured ice, and rocks and gravel sit beneath the current. The terrain owner compared seven locations at the same camera positions. At 1280 × 720 on an RTX 3070, the 95th-percentile frame times over 180 uncapped frames were 5.01 ms at camp and 5.00 ms at the ford. [Grassland, ford and ice at native scale](Playtest/Ground-comparison.png) |
+| Playtest | The reviewer found a cover paragraph overlapping its action ribbon. After repositioning the text, all four cover states cleared the button. A 17-screen route through the Windows executable covered dialogue, both maps, training, a full and an empty pocket, low blood, sprinting, and five terrain regions. The journal showed 30 of 100 blood and 28 of 47 breath after the sprint. Locations were set directly for matched terrain shots. |
+| Code review | An independent review caught two incorrect item and interaction descriptions. The battery note now specifies combat effects, and the sample bench confirms collection. The reviewer also checked the new terrain mask against every valid neighbouring tile pair. |
+
+Headless import and startup succeeded. All 16 test scripts passed, including the seed-2026 campaign in the README. It reached the arm at Ochre Spillway in 4,776 active seconds and completed all four commissions with zero kills. The offline source and Windows runs logged the same root certificate store diagnostic as the previous build. The release ran with OpenGL on an RTX 3070.
+
+For the next human playtest, sprint from Mara’s Camp and use the dressing to judge when to slow down. Open the journal to compare that estimate with the remaining breath.

@@ -67,16 +67,27 @@ func _run() -> void:
 	grid.render_world(cells)
 	_check(world.sample_surface(Vector2(57, 64)) == BiomeData.Biome.ROCKY, "solid basalt")
 	_check(world.sample_surface(Vector2(59, 64)) == BiomeData.Biome.MOLTEN, "molten lip")
-	# Four different corners around a junction. At this position both hazards
-	# are below half coverage, while the nearest grid square is molten.
+	# Four different corners around a junction. The water stops below halfway
+	# down the quad. The remaining shore is solid on the left, molten on the right.
 	grid.set_cells({Vector2i(0, 0): BiomeData.Biome.WATER, Vector2i(1, 0): BiomeData.Biome.RIVER_FORD,
 		Vector2i(0, 1): BiomeData.Biome.GRASS, Vector2i(1, 1): BiomeData.Biome.MOLTEN})
-	_check(world.sample_surface(Vector2(64, 64)) == BiomeData.Biome.GRASS, "four-way contact")
+	_check(world.sample_surface(Vector2(57, 64)) == BiomeData.Biome.GRASS, "solid side of four-way contact")
+	_check(world.sample_surface(Vector2(64, 64)) == BiomeData.Biome.MOLTEN, "molten side of four-way contact")
 	# Diagonally opposed deep corners each keep their own centre.
 	grid.set_cells({Vector2i(0, 0): BiomeData.Biome.WATER, Vector2i(1, 0): BiomeData.Biome.RIVER_FORD,
 		Vector2i(0, 1): BiomeData.Biome.RIVER_FORD, Vector2i(1, 1): BiomeData.Biome.WATER})
 	_check(world.sample_surface(Vector2(64, 64)) == BiomeData.Biome.WATER, "deep side of diagonal saddle")
 	_check(world.sample_surface(Vector2(80, 48)) == BiomeData.Biome.RIVER_FORD, "ford side of diagonal saddle")
+	# Two tiles share a bank/shallow edge. Adding grass to the far left can
+	# only affect that side's interior. The bank remains solid at the waterline.
+	grid.set_cells({Vector2i(0, 0): BiomeData.Biome.GRASS, Vector2i(0, 1): BiomeData.Biome.GRASS,
+		Vector2i(1, 0): BiomeData.Biome.RIVER_BANK, Vector2i(1, 1): BiomeData.Biome.SHALLOW_WATER,
+		Vector2i(2, 0): BiomeData.Biome.RIVER_BANK, Vector2i(2, 1): BiomeData.Biome.RIVER_BANK})
+	var left := grid._layers[1].get_cell_tile_data(Vector2i(1, 1))
+	var right := grid._layers[0].get_cell_tile_data(Vector2i(2, 1))
+	# Left support TL/TR/BL = 7 and bank coat TR = 2. At the shared edge, both
+	# reduce to TR, giving full bank coverage just like the right underpainting.
+	_check(roundi(left.modulate.a * 255.0) == 0x72 and is_equal_approx(right.modulate.a, 1.0), "shared bank colour at a third material")
 	grid.free()
 	world.free()
 	print("Shore contours and streamed movement samples: %d failures." % failures)

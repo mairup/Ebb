@@ -108,9 +108,9 @@ func _ensure_initialized() -> bool:
 	if tile_set == null or not tile_set.has_source(0):
 		push_error("DualGridManager requires the terrain atlas.")
 		return false
-	# All tiles share one white quad. Each alternative carries its four terrain
-	# samples as vertex data so the shaders can trace a continuous contour.
-	var blank := Image.create_empty(tile_set.tile_size.x, tile_set.tile_size.y, false, Image.FORMAT_RGBA8)
+	# Each white tile represents one support mask, keeping surface alternatives
+	# below Godot's reserved flip bits. A vertex alpha byte carries both masks.
+	var blank := Image.create_empty(tile_set.tile_size.x * ALL_CORNERS, tile_set.tile_size.y, false, Image.FORMAT_RGBA8)
 	blank.fill(Color.WHITE)
 	var texture := ImageTexture.create_from_image(blank)
 	var ground := TileSetAtlasSource.new()
@@ -123,18 +123,23 @@ func _ensure_initialized() -> bool:
 	runtime_set.tile_size = tile_set.tile_size
 	runtime_set.add_source(ground, 0)
 	runtime_set.add_source(river, WATER_SOURCE)
-	ground.create_tile(Vector2i.ZERO)
 	river.create_tile(Vector2i.ZERO)
 	var materials := _surface_materials()
-	for surface: int in materials:
-		if surface == BiomeData.Biome.WATER:
-			continue
-		for mask: int in range(1, ALL_CORNERS + 1):
-			var id := ground.create_alternative_tile(Vector2i.ZERO, _ground_variant(surface, mask))
-			var color: Color = COLORS[surface]
-			var data := ground.get_tile_data(Vector2i.ZERO, id)
-			data.modulate = Color(color, float(mask) / ALL_CORNERS)
-			data.material = materials[surface]
+	for support: int in range(1, ALL_CORNERS + 1):
+		var coords := Vector2i(support - 1, 0)
+		ground.create_tile(coords)
+		for coat: int in range(1, ALL_CORNERS + 1):
+			if (support & coat) != coat:
+				continue
+			var encoded := (support << 4) | coat
+			for surface: int in materials:
+				if surface == BiomeData.Biome.WATER:
+					continue
+				var id := ground.create_alternative_tile(coords, _ground_variant(surface, coat))
+				var color: Color = COLORS[surface]
+				var data := ground.get_tile_data(coords, id)
+				data.modulate = Color(color, float(encoded) / 255.0)
+				data.material = materials[surface]
 	for state: int in range(1, 256):
 		var id := river.create_alternative_tile(Vector2i.ZERO, state)
 		var data := river.get_tile_data(Vector2i.ZERO, id)
@@ -241,7 +246,7 @@ func surface_at(local_at: Vector2, generator: ChunkGenerator) -> BiomeData.Biome
 		if deep >= wet * 0.5:
 			return BiomeData.Biome.WATER
 		return BiomeData.Biome.SHALLOW_WATER
-	if molten >= 0.5:
+	if molten >= (1.0 - wet) * 0.5:
 		return BiomeData.Biome.MOLTEN
 	if _river_corner(base) != River.DRY or base == BiomeData.Biome.MOLTEN:
 		return nearest_dry as BiomeData.Biome
@@ -300,7 +305,7 @@ func _render_cell(cell: Vector2i) -> void:
 		if tl >= 0:
 			var river := _river_corner(tl)
 			if river == River.DRY:
-				_layers[0].set_cell(cell, 0, Vector2i.ZERO, _ground_variant(tl, ALL_CORNERS))
+				_layers[0].set_cell(cell, 0, Vector2i(ALL_CORNERS - 1, 0), _ground_variant(tl, ALL_CORNERS))
 			else:
 				# 0b01010101 repeats the same two-bit state in all four corners.
 				_layers[0].set_cell(cell, WATER_SOURCE, Vector2i.ZERO, river * 85)
@@ -308,7 +313,8 @@ func _render_cell(cell: Vector2i) -> void:
 	else:
 		var masks: Dictionary[int, int] = {}
 		var wet_state := 0
-		var dry_corners := 0
+		var ordinary := 0
+		var molten := 0
 		var samples: Array[int] = [tl, tr, bl, br]
 		for corner: int in samples.size():
 			var surface := samples[corner]
@@ -317,26 +323,32 @@ func _render_cell(cell: Vector2i) -> void:
 				wet_state |= river << (2 * corner)
 				continue
 			var biome: int = BASE_BIOME if surface < 0 else surface
-			dry_corners |= 1 << corner
-			masks[biome] = masks.get(biome, 0) | (1 << corner)
+			if biome == BiomeData.Biome.MOLTEN:
+				molten |= 1 << corner
+			else:
+				ordinary |= 1 << corner
+				masks[biome] = masks.get(biome, 0) | (1 << corner)
 		var biomes: Array[int] = masks.keys()
 		biomes.sort()
-		# Molten rock is a movement hazard. Give it its actual corner mask
-		# on top of dry strata so the glowing edge matches surface_at().
-		if masks.has(BiomeData.Biome.MOLTEN):
-			biomes.erase(BiomeData.Biome.MOLTEN)
-			biomes.append(BiomeData.Biome.MOLTEN)
-		if wet_state != 0 or masks.has(BiomeData.Biome.MOLTEN) or samples.has(-1):
+		if wet_state != 0 or molten != 0 or samples.has(-1):
 			_contacts[cell] = Vector4i(tl, tr, bl, br)
 		else:
 			_contacts.erase(cell)
 		# Each coat extends under all higher coats. A base chosen on the other
 		# side of a tile edge then meets the same material at the shared corners.
-		var remaining := dry_corners
+		var remaining := ordinary
 		for biome: int in biomes:
 			var coat := ALL_CORNERS if count == 0 else remaining
-			_layers[count].set_cell(cell, 0, Vector2i.ZERO, _ground_variant(biome, coat))
+			var support := ALL_CORNERS if count == 0 else ordinary
+			_layers[count].set_cell(cell, 0, Vector2i(support - 1, 0), _ground_variant(biome, coat))
 			remaining &= ~masks[biome]
+			count += 1
+		# Normalizing each coat by its available ground keeps its edge independent
+		# of the other tile's far corners. Water then covers the finished bank.
+		if molten != 0:
+			var coat := ALL_CORNERS if count == 0 else molten
+			var support := ALL_CORNERS if count == 0 else (ordinary | molten)
+			_layers[count].set_cell(cell, 0, Vector2i(support - 1, 0), _ground_variant(BiomeData.Biome.MOLTEN, coat))
 			count += 1
 		if wet_state != 0:
 			_layers[count].set_cell(cell, WATER_SOURCE, Vector2i.ZERO, wet_state)

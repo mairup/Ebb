@@ -31,6 +31,9 @@ func _run() -> void:
 			var floor_node := _open(world, player, combat, WorldSeed.new(seed_value), site, depth)
 			var expected := 3 if depth >= 3 else 2
 			_check(combat.enemies.size() == expected and floor_node.threat <= 5, "a floor has 2–3 guards and capped threat")
+			var sentry: Node2D = floor_node._guards[0]
+			var expected_sentry := &"fault_bellkeeper" if depth % 3 == 0 else &"shale_moth"
+			_check(sentry.kind == expected_sentry, "the quarry gallery introduces moths before its bellkeeper")
 			var route := _route(floor_node, &"shaft", true)
 			_check(not route.is_empty() and not _route(floor_node, &"ration", false).is_empty() and not _route(floor_node, &"relic", false).is_empty(), "every fixture is connected and a route to the shaft avoids the watch")
 			layouts[hash(floor_node.floor_cells)] = true
@@ -96,6 +99,17 @@ func _run() -> void:
 	_check(restored._guards.size() == 2 and not restored._guards.has(0) and is_equal_approx(restored._guards[1].health, survivor_hp), "dead and wounded occupants persist")
 	restored.shutdown()
 	restored.free()
+	# Pre-roster saves know each slot's health, position and stolen supplies, but omit species.
+	saved.fallen.erase(0)
+	saved.guards[0] = {"hp": 11.0}
+	for slot: int in saved.guards:
+		saved.guards[slot].erase("kind")
+	var legacy := _open(world, player, combat, WorldSeed.new(13), site, 3, saved)
+	var old_guard: Node2D = legacy._guards[0]
+	_check(old_guard.kind in [&"rock_beetle", &"rocky_spider"] and is_equal_approx(old_guard.health, 11.0), "an earlier mine keeps its original wounded guard")
+	_check(legacy.snapshot().guards[0].kind == old_guard.kind, "saving a legacy gallery records its restored species")
+	legacy.shutdown()
+	legacy.free()
 	print("Delve gallery geometry, playthrough, cover and persistence: %d failures; %d distinct layouts; walk %.1f s" % [failures, layouts.size(), ticks/60.0])
 	quit(1 if failures else 0)
 

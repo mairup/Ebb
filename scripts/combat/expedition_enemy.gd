@@ -3,14 +3,21 @@ extends Node2D
 signal projectile_requested(kind: StringName, origin: Vector2, direction: Vector2)
 signal strike(damage: float, knockback: Vector2, slow_seconds: float)
 signal snatch_requested
+signal windup_started
 
 const Art := preload("res://scripts/combat/enemy_art.gd")
 const TerrainMotion := preload("res://scripts/player_terrain.gd")
 # Enemy nodes are centered on their torsos. Match the shadow used by their artwork.
 const FOOT_OFFSET := Vector2(0, 22)
 enum State { PURSUE, WINDUP, LUNGE, RECOVER, RETREAT }
-enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER, PIKE }
+enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER, PIKE, FORK, BELL }
 const ERUPTION_RADIUS := 88.0 # A walking player can clear this circle mid-windup.
+const FORK_ANGLE := 0.30 # The paired needles leave the locked center line open at range.
+const BELL_INNER := 82.0 # Step under the lifted bell or retreat beyond its outer rim.
+const BELL_OUTER := 220.0
+const TELL_INK := Color("#392f39")
+const TELL_LIGHT := Color("#ffe39a")
+const BOSS_NAMES := {&"lava_golem": "Lava Golem", &"fen_matriarch": "Fen Matriarch", &"fault_bellkeeper": "Fault Bellkeeper"}
 
 var kind: StringName
 var home: Vector2
@@ -35,6 +42,7 @@ var direction: Vector2 = Vector2.RIGHT
 var rush_speed: float
 var rush_damage: float
 var boss_attack_count: int = 0
+var impact_shown: bool = false
 var animation_clock: float = 0.0
 var stolen_item: Item
 var retreat_goal: Vector2
@@ -107,6 +115,33 @@ func configure(enemy_kind: StringName, encounter_threat: int = 0) -> bool:
 			windup = 0.94
 			recovery = 1.55
 			rush_damage = 11.0
+		&"reed_heron", &"fen_matriarch":
+			# The long bill is a stationary thrust. Move across the marked lane.
+			var matriarch := kind == &"fen_matriarch"
+			attack = Attack.PIKE
+			max_health = 162.0 if matriarch else 36.0
+			walk_speed = 97.0 if matriarch else 137.0
+			reach = 250.0 if matriarch else 165.0
+			windup = 0.93
+			recovery = 1.80 if matriarch else 1.45
+			rush_damage = 13.0 if matriarch else 8.0
+			hit_radius = 46.0 if matriarch else 29.0
+		&"shale_moth":
+			attack = Attack.FORK
+			max_health = 36.0
+			walk_speed = 73.0
+			reach = 380.0
+			windup = 1.10
+			recovery = 2.45
+			hit_radius = 25.0
+		&"fault_bellkeeper":
+			attack = Attack.BELL
+			max_health = 180.0
+			walk_speed = 70.0
+			reach = BELL_OUTER
+			windup = 1.32
+			recovery = 2.15
+			hit_radius = 49.0
 		&"lava_spirit":
 			attack = Attack.CINDER
 			max_health = 36.0
@@ -248,6 +283,7 @@ func advance(delta: float, target: Vector2) -> void:
 	art.moving = moved
 	art.clock = animation_clock
 	art.tensing = state == State.WINDUP
+	art.spreading = art.tensing and attack == Attack.FORK
 	art.queue_redraw()
 	queue_redraw()
 
@@ -261,6 +297,7 @@ func disengage(delta: float) -> void:
 		return
 	state = State.PURSUE
 	art.tensing = false
+	art.spreading = false
 	art.flash = 0.0
 	var before := global_position
 	_move_by((home - global_position).limit_length(maxf(100.0, walk_speed) * delta))
@@ -290,17 +327,26 @@ func take_damage(amount: float) -> void:
 
 
 func _begin_windup(target: Vector2) -> void:
-	if kind == &"lava_golem":
-		# Alternate the targeted ground strike with a fan of slow magma shots.
-		attack = Attack.MAGMA if boss_attack_count % 2 == 0 else Attack.ERUPTION
+	match kind:
+		&"lava_golem":
+			attack = Attack.MAGMA if boss_attack_count % 2 == 0 else Attack.ERUPTION
+			windup = 1.40 if attack == Attack.ERUPTION else 1.05
+		&"fen_matriarch":
+			attack = Attack.FORK if boss_attack_count % 2 == 0 else Attack.PIKE
+			windup = 1.15 if attack == Attack.FORK else 0.93
+		&"fault_bellkeeper":
+			attack = Attack.BELL if boss_attack_count % 2 == 0 else Attack.ERUPTION
+			windup = 1.32 if attack == Attack.BELL else 1.40
+	if BOSS_NAMES.has(kind):
 		boss_attack_count += 1
-		windup = 1.40 if attack == Attack.ERUPTION else 1.05
+	impact_shown = false
 	state = State.WINDUP
 	state_time = windup
 	aimed_at = target
 	direction = global_position.direction_to(target)
 	if direction.is_zero_approx():
 		direction = Vector2.RIGHT
+	windup_started.emit()
 
 
 func _release(target: Vector2) -> void:
@@ -316,6 +362,10 @@ func _release(target: Vector2) -> void:
 			projectile_requested.emit(shot_kind, global_position + direction * hit_radius, direction)
 		Attack.CINDER:
 			projectile_requested.emit(&"magma", global_position + direction * hit_radius, direction)
+		Attack.FORK:
+			for spread: float in [-FORK_ANGLE, FORK_ANGLE]:
+				var heading := direction.rotated(spread)
+				projectile_requested.emit(&"thorn", global_position + heading * hit_radius, heading)
 		Attack.PIKE:
 			var tip := global_position + direction * (reach + 20.0)
 			var nearest := Geometry2D.get_closest_point_to_segment(target, global_position, tip)
@@ -328,12 +378,37 @@ func _release(target: Vector2) -> void:
 		Attack.ERUPTION:
 			if aimed_at.distance_squared_to(target) <= ERUPTION_RADIUS * ERUPTION_RADIUS:
 				strike.emit(15.0 * damage_factor, direction * 200.0, 0.0)
+		Attack.BELL:
+			var distance := global_position.distance_to(target)
+			if distance >= BELL_INNER and distance <= BELL_OUTER:
+				strike.emit(12.0 * damage_factor, global_position.direction_to(target) * 145.0, 0.0)
+	impact_shown = true
 	_recover()
 
 
 func _recover() -> void:
 	state = State.RECOVER
 	state_time = recovery
+	art.tensing = false
+	art.spreading = false
+	art.queue_redraw()
+	queue_redraw()
+
+
+## Paired strokes keep the tell legible on snow, quarry walls and shaded ground.
+func _tell_arc(center: Vector2, radius: float, progress: float, color: Color = TELL_LIGHT) -> void:
+	var end := -PI * 0.5 + TAU * progress
+	draw_arc(center, radius, -PI * 0.5, end, 64, TELL_INK, 7, true)
+	draw_arc(center, radius, -PI * 0.5, end, 64, color, 3, true)
+
+
+func _tell_line(heading: Vector2, distance: float) -> void:
+	var start := heading * hit_radius
+	var tip := heading * maxf(hit_radius + 7, distance)
+	draw_dashed_line(start, tip, TELL_INK, 6, 12, true, true)
+	draw_dashed_line(start, tip, TELL_LIGHT, 2.5, 12, true, true)
+	draw_circle(tip, 5, TELL_INK, true, -1, true)
+	draw_circle(tip, 2.7, TELL_LIGHT, true, -1, true)
 
 
 func _draw() -> void:
@@ -341,26 +416,46 @@ func _draw() -> void:
 		return
 	if state == State.WINDUP:
 		var progress: float = 1.0 - state_time / windup
-		var alert := Color("#ffe39a")
 		if attack == Attack.ERUPTION:
 			var mark := to_local(aimed_at)
 			draw_circle(mark, ERUPTION_RADIUS, Color(0.5, 0.14, 0.06, 0.32))
-			draw_arc(mark, ERUPTION_RADIUS, 0, TAU, 48, alert, 4)
-			draw_arc(mark, maxf(2.0, ERUPTION_RADIUS * (1 - progress)), 0, TAU, 48, Color("#ff7750"), 3)
+			_tell_arc(mark, ERUPTION_RADIUS, 1)
+			_tell_arc(mark, maxf(2.0, ERUPTION_RADIUS * (1 - progress)), 1, Color("#ff9964"))
+		elif attack == Attack.BELL:
+			_tell_arc(Vector2.ZERO, BELL_INNER, 1)
+			_tell_arc(Vector2.ZERO, BELL_OUTER, 1)
+			_tell_arc(Vector2.ZERO, lerpf(BELL_INNER, BELL_OUTER, progress), 1, Color("#dfa572"))
 		else:
-			draw_arc(Vector2.ZERO, hit_radius + 9.0, -PI / 2, -PI / 2 + TAU * progress, 36, alert, 4)
+			_tell_arc(Vector2.ZERO, hit_radius + 9.0, progress)
 			var line_end: float = minf(reach, global_position.distance_to(aimed_at))
-			draw_dashed_line(direction * hit_radius, direction * line_end, Color(1.0, 0.82, 0.60, 0.6), 2, 9)
-	elif attack == Attack.ERUPTION and state == State.RECOVER and state_time > recovery - 0.36:
+			if attack == Attack.FORK:
+				for spread: float in [-FORK_ANGLE, FORK_ANGLE]:
+					var heading := direction.rotated(spread)
+					_tell_line(heading, reach)
+			else:
+				if attack == Attack.PIKE:
+					line_end = reach + 20.0
+				_tell_line(direction, line_end)
+	elif impact_shown and attack == Attack.BELL and state == State.RECOVER and state_time > recovery - 0.28:
+		var ring_fade := clampf((state_time - recovery + 0.28) / 0.28, 0.0, 1.0)
+		draw_arc(Vector2.ZERO, BELL_OUTER, 0, TAU, 72, Color(0.94, 0.81, 0.57, ring_fade), 7, true)
+	elif impact_shown and attack == Attack.ERUPTION and state == State.RECOVER and state_time > recovery - 0.36:
 		var mark := to_local(aimed_at)
 		var fade := Color("#ffac53")
 		fade.a = 1.0 - (recovery - state_time) / 0.36
 		for i: int in 8:
 			var p: Vector2 = mark + Vector2.RIGHT.rotated(TAU * i / 8) * 55.0
 			draw_colored_polygon(PackedVector2Array([p + Vector2(-14, 3), p + Vector2(6, -42), p + Vector2(15, 3)]), fade)
-	if health < max_health or (engaged and (kind == &"lava_golem" or threat > 0)):
-		var width: float = 104.0 if kind == &"lava_golem" else 46.0
+	if health < max_health or (engaged and (BOSS_NAMES.has(kind) or threat > 0)):
+		var width: float = 104.0 if BOSS_NAMES.has(kind) else 46.0
 		var bar_pos := Vector2(-width * 0.5, -hit_radius - 27.0)
+		if kind == &"fen_matriarch":
+			bar_pos.y = -107.0 # Clear the crown and raised primaries.
+		if BOSS_NAMES.has(kind):
+			var title: String = BOSS_NAMES[kind]
+			var label_at := Vector2(-90, bar_pos.y - 9)
+			draw_string_outline(ThemeDB.fallback_font, label_at, title, HORIZONTAL_ALIGNMENT_CENTER, 180, 17, 4, Color("#20252c"))
+			draw_string(ThemeDB.fallback_font, label_at, title, HORIZONTAL_ALIGNMENT_CENTER, 180, 17, Color("#fff1cc"))
 		draw_rect(Rect2(bar_pos - Vector2(2, 2), Vector2(width + 4, 9)), Color("#1e2730"))
 		draw_rect(Rect2(bar_pos, Vector2(width * health / max_health, 5)), Color("#ff8b6f"))
 		for i: int in threat:

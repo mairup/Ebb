@@ -5,6 +5,8 @@ extends Node2D
 
 signal enemy_defeated(kind: StringName, at: Vector2)
 signal enemy_removed(enemy: Node2D, by_player: bool)
+## Fires on the first frame of an enemy's visible, committed attack.
+signal hostile_windup
 
 const Enemy := preload("res://scripts/combat/expedition_enemy.gd")
 const Shot := preload("res://scripts/combat/expedition_projectile.gd")
@@ -48,6 +50,7 @@ func spawn_enemy(kind: StringName, at: Vector2, guard_radius: float = INF, threa
 	enemy.bind_ground(_sample_ground)
 	enemy.home = enemy.global_position
 	enemy.guard_radius = guard_radius
+	enemy.windup_started.connect(hostile_windup.emit)
 	enemy.projectile_requested.connect(_enemy_projectile.bind(enemy.damage_factor))
 	enemy.strike.connect(_enemy_strike.bind(enemy))
 	if kind == &"dwarf_thief":

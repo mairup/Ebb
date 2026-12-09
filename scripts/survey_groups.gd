@@ -10,9 +10,9 @@ const POSTS := [Vector2(-127, -44), Vector2(59, -156), Vector2(-157, 114)]
 ## Each entry is one coherent pack. The third role only appears in guarded territory.
 const DEN_PACKS := {
 	0: [[&"wolf", &"spider", &"wolf"], [&"spider", &"wolf", &"spider"]],
-	1: [[&"marsh_flower", &"spider", &"wolf"], [&"wolf", &"spider", &"marsh_flower"], [&"spider", &"marsh_flower", &"spider"]],
+	1: [[&"reed_heron", &"marsh_flower", &"wolf"], [&"reed_heron", &"spider", &"marsh_flower"]],
 	2: [[&"arctic_wolf", &"arctic_wolf", &"ice_spirit"], [&"ice_spirit", &"arctic_spider", &"arctic_wolf"], [&"arctic_spider", &"ice_spirit", &"arctic_spider"]],
-	3: [[&"rock_beetle", &"rocky_spider", &"rocky_wolf"], [&"rocky_wolf", &"rocky_wolf", &"rock_beetle"], [&"rocky_spider", &"rock_beetle", &"rocky_wolf"]],
+	3: [[&"shale_moth", &"rock_beetle", &"rocky_wolf"], [&"rocky_spider", &"shale_moth", &"rock_beetle"]],
 	4: [[&"lava_spirit", &"rock_beetle", &"lava_spirit"], [&"rock_beetle", &"lava_spirit", &"rock_beetle"]]
 }
 const VILLAGE_HOUNDS := [&"wolf", &"wolf", &"arctic_wolf", &"rocky_wolf", &"rock_beetle"]
@@ -44,6 +44,10 @@ func setup(atlas: SurveyAtlas, seed_data: WorldSeed, encounter_combat: Expeditio
 		elif site.region == 4 and (site.risk == 3 or (site.risk == 2 and chapter > 1)):
 			# One slow sentinel and its ember wisp leave a gap in the approach to the vent.
 			_rosters[site.id] = [&"lava_golem", &"lava_spirit"]
+		elif site.risk >= 2 and site.region == 1:
+			_rosters[site.id] = [&"fen_matriarch", &"reed_heron"]
+		elif site.risk >= 2 and site.region == 3:
+			_rosters[site.id] = [&"fault_bellkeeper", &"shale_moth"]
 		else:
 			var local: Array = DEN_PACKS[site.region]
 			var pack: Array = local[rng.randi_range(0, local.size() - 1)]
@@ -67,7 +71,9 @@ func update(at: Vector2, level: int) -> void:
 			if defeated.has(key) or living.has(key) or living.size() >= ACTIVE_LIMIT:
 				continue
 			var home := site.position + Vector2(POSTS[index]) - ExpeditionCombat.Enemy.FOOT_OFFSET
-			var mob := _combat.spawn_enemy(pack[index], home, 320.0, threats[id]) as ExpeditionCombat.Enemy
+			# The escort holds its post until the player steps past the boss's outer perimeter.
+			var radius := 200.0 if index > 0 and ExpeditionCombat.Enemy.BOSS_NAMES.has(pack[0]) else 320.0
+			var mob := _combat.spawn_enemy(pack[index], home, radius, threats[id]) as ExpeditionCombat.Enemy
 			mob.set_meta("watch_slot", key)
 			if sleepers.has(key):
 				var data: Dictionary = sleepers[key]

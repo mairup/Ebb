@@ -208,7 +208,16 @@ func _spawn_watch(rng: RandomNumberGenerator, region: int, saved: Dictionary) ->
 		if _fallen.has(slot):
 			continue
 		var point: Vector2 = relic_position() + posts[slot] - GUARD_FOOT
-		var guard := _combat.spawn_enemy(kinds[slot], point, 280.0, threat)
+		var species: StringName = kinds[slot]
+		if saved.has(slot):
+			# Previously visited galleries stored wounds by slot and used the original seeded roster.
+			species = saved[slot].get("kind", species)
+		elif slot == 0:
+			if depth >= 3 and depth % 3 == 0:
+				species = &"fen_matriarch" if region == 1 else &"fault_bellkeeper"
+			else:
+				species = &"reed_heron" if region == 1 else &"shale_moth"
+		var guard := _combat.spawn_enemy(species, point, 280.0, threat)
 		guard.set_meta(&"delve_guard_slot", slot)
 		if saved.has(slot):
 			var record: Dictionary = saved[slot]
@@ -273,6 +282,7 @@ func snapshot() -> Dictionary:
 	for slot: int in _guards:
 		var guard := _guards[slot]
 		var state: Dictionary = guard.snapshot_state()
+		state["kind"] = guard.kind
 		state["at"] = to_local(guard.global_position)
 		guards[slot] = state
 	return {"ration": ration_taken, "relic": relic_taken, "threat": threat, "guards": guards, "fallen": _fallen.duplicate()}

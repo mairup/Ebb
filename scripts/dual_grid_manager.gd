@@ -43,15 +43,21 @@ const PATCH_MEANS: Array[Vector3] = [
 ]
 
 
-func _ground_material(patch: int, strength: float, scale_px: float = 256.0) -> ShaderMaterial:
+func _ground_material(patch: int, deposit: int, strength: float, exposure: float = 1.0) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://assets/terrain_ink.gdshader")
 	material.set_shader_parameter("grain", preload("res://assets/terrain_grain.png"))
 	material.set_shader_parameter("painted_ground", GROUND)
 	material.set_shader_parameter("atlas_cell", Vector2(patch % 4, floori(patch / 4.0)))
 	material.set_shader_parameter("mean_ink", PATCH_MEANS[patch])
+	material.set_shader_parameter("outdoor_ground", true)
+	material.set_shader_parameter("deposit_cell", Vector2(deposit % 4, floori(deposit / 4.0)))
+	material.set_shader_parameter("deposit_ink", PATCH_MEANS[deposit])
+	material.set_shader_parameter("deposit_exposure", exposure)
 	material.set_shader_parameter("paint_strength", strength)
-	material.set_shader_parameter("scale_px", scale_px)
+	# Only compacted earth has the finer, sparse gravel. Ice and mineral
+	# trails retain the size of the surrounding slabs.
+	material.set_shader_parameter("worn_earth", patch == 12)
 	return material
 
 
@@ -66,26 +72,26 @@ func _flow_material(kind: int) -> ShaderMaterial:
 
 func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	var surfaces: Dictionary[int, ShaderMaterial] = {}
-	surfaces[BiomeData.Biome.GRASS] = _ground_material(0, 0.82)
-	surfaces[BiomeData.Biome.GROVE] = _ground_material(1, 0.82)
-	surfaces[BiomeData.Biome.SWAMP] = _ground_material(2, 0.78)
-	surfaces[BiomeData.Biome.REEDBANK] = _ground_material(3, 0.75)
-	surfaces[BiomeData.Biome.ICE] = _ground_material(4, 0.92, 512.0)
-	surfaces[BiomeData.Biome.BLUE_ICE] = _ground_material(5, 0.83, 512.0)
+	surfaces[BiomeData.Biome.GRASS] = _ground_material(0, 1, 0.98, 0.77)
+	surfaces[BiomeData.Biome.GROVE] = _ground_material(1, 0, 0.94, 1.10)
+	surfaces[BiomeData.Biome.SWAMP] = _ground_material(2, 3, 0.96, 0.88)
+	surfaces[BiomeData.Biome.REEDBANK] = _ground_material(3, 2, 1.00, 0.81)
+	surfaces[BiomeData.Biome.ICE] = _ground_material(4, 5, 1.19, 0.84)
+	surfaces[BiomeData.Biome.BLUE_ICE] = _ground_material(5, 4, 1.04, 1.12)
 	surfaces[BiomeData.Biome.CREVASSE] = surfaces[BiomeData.Biome.BLUE_ICE]
-	surfaces[BiomeData.Biome.ROCKY] = _ground_material(6, 0.92)
-	surfaces[BiomeData.Biome.SHALE] = _ground_material(7, 0.87)
-	surfaces[BiomeData.Biome.SCREE] = _ground_material(13, 0.78)
-	surfaces[BiomeData.Biome.LAVA] = _ground_material(8, 0.9)
-	surfaces[BiomeData.Biome.CINDER] = _ground_material(9, 0.88)
-	surfaces[BiomeData.Biome.BURNT_CRUST] = _ground_material(10, 0.90)
+	surfaces[BiomeData.Biome.ROCKY] = _ground_material(6, 7, 1.09, 0.84)
+	surfaces[BiomeData.Biome.SHALE] = _ground_material(7, 13, 1.02, 0.77)
+	surfaces[BiomeData.Biome.SCREE] = _ground_material(13, 6, 0.98, 1.13)
+	surfaces[BiomeData.Biome.LAVA] = _ground_material(8, 9, 1.04, 0.81)
+	surfaces[BiomeData.Biome.CINDER] = _ground_material(9, 8, 1.02, 0.81)
+	surfaces[BiomeData.Biome.BURNT_CRUST] = _ground_material(10, 9, 0.98, 0.85)
 	surfaces[BiomeData.Biome.RIVER_BANK] = surfaces[BiomeData.Biome.SCREE]
-	# Travellers wear local material smooth. A lighter palette and quieter wash keep the track legible.
-	surfaces[BiomeData.Biome.GRASS_TRAIL] = _ground_material(12, 0.60)
-	surfaces[BiomeData.Biome.SWAMP_TRAIL] = _ground_material(12, 0.49)
-	surfaces[BiomeData.Biome.ICE_TRAIL] = _ground_material(4, 0.55)
-	surfaces[BiomeData.Biome.ROCKY_TRAIL] = _ground_material(13, 0.54)
-	surfaces[BiomeData.Biome.LAVA_TRAIL] = _ground_material(9, 0.49)
+	# Foot traffic exposes gravel, blue ice or ash between the quieter worn patches.
+	surfaces[BiomeData.Biome.GRASS_TRAIL] = _ground_material(12, 13, 0.97, 0.84)
+	surfaces[BiomeData.Biome.SWAMP_TRAIL] = _ground_material(12, 2, 0.98, 0.83)
+	surfaces[BiomeData.Biome.ICE_TRAIL] = _ground_material(4, 5, 0.95, 0.88)
+	surfaces[BiomeData.Biome.ROCKY_TRAIL] = _ground_material(13, 12, 0.96, 0.92)
+	surfaces[BiomeData.Biome.LAVA_TRAIL] = _ground_material(9, 12, 0.98, 0.94)
 	surfaces[BiomeData.Biome.WATER] = _flow_material(0)
 	surfaces[BiomeData.Biome.SHALLOW_WATER] = _flow_material(1)
 	surfaces[BiomeData.Biome.RIVER_FORD] = _flow_material(2)
@@ -105,7 +111,9 @@ func _ensure_initialized() -> bool:
 		return false
 	var team_atlas := tile_set.get_source(0) as TileSetAtlasSource
 	var atlas := TileSetAtlasSource.new()
-	atlas.texture = team_atlas.texture
+	# The mask combines the original atlas outline with a smooth curve through
+	# the same four corners. Alpha encodes a 24-pixel signed distance on each side.
+	atlas.texture = preload("res://assets/terrain_shoulders.png")
 	atlas.texture_region_size = team_atlas.texture_region_size
 	var runtime_set := TileSet.new()
 	runtime_set.tile_size = tile_set.tile_size
@@ -124,7 +132,7 @@ func _ensure_initialized() -> bool:
 	for index: int in 4:
 		var layer := TileMapLayer.new()
 		layer.tile_set = runtime_set
-		layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		layer.collision_enabled = false
 		layer.navigation_enabled = false
 		layer.position = -Vector2(tile_set.tile_size) / 2.0

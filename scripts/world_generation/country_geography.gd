@@ -48,9 +48,12 @@ class Channel extends RefCounted:
 		return meander * smoothstep(220.0, 1180.0, clearance)
 
 	func surface(along: float, across: float) -> int:
-		var distance := absf(across - center(along))
+		var from_center := across - center(along)
+		var distance := absf(from_center)
 		var deep := width + 27.0 * sin(along / 680.0 + phase)
-		var pass_distance := minf(absf(along - first), absf(along - second))
+		var port := first if absf(along - first) < absf(along - second) else second
+		var from_port := along - port
+		var pass_distance := absf(from_port)
 		if lake_chain and pass_distance > 350.0:
 			# Some boundaries are kettle lakes separated by a broad, dry saddle.
 			var inlet := smoothstep(520.0, 1540.0, absf(along - saddle))
@@ -58,11 +61,29 @@ class Channel extends RefCounted:
 				var shoulder := 960.0 - 0.7 * absf(along - saddle)
 				return BiomeData.Biome.RIVER_BANK if distance < shoulder else -1
 			deep *= inlet
-		if distance <= deep + 95.0:
-			if pass_distance <= FORD_WIDTH:
-				return BiomeData.Biome.RIVER_FORD
+		var bank := deep + 175.0
+		var shore := deep + 95.0
+		if pass_distance < 480.0:
+			# Silt builds up on the two banks at different points. The surveyed
+			# centerline and the approach from each adjoining sheet stay open.
+			var eddy := 0.5 + 0.5 * sin(from_port / 94.0 + phase + 1.8 * signf(from_center))
+			var deposit := 64.0 * eddy * (1.0 - smoothstep(FORD_WIDTH, 480.0, pass_distance))
+			shore -= deposit
+			deep -= 0.5 * deposit
+			if distance <= shore:
+				var span := from_center / shore
+				var bar_center := flow * FORD_WIDTH * (0.42 * span + 0.15 * sin(PI * span))
+				var bar_width := FORD_WIDTH * lerpf(0.69, 0.92, absf(span))
+				var to_gravel := absf(from_port - bar_center)
+				if to_gravel <= bar_width:
+					return BiomeData.Biome.RIVER_FORD
+				# A shallow apron slopes below the stones and keeps the full
+				# width of previously charted crossings wadeable.
+				if pass_distance <= FORD_WIDTH or to_gravel <= bar_width + 72.0:
+					return BiomeData.Biome.SHALLOW_WATER
+		if distance <= shore:
 			return BiomeData.Biome.WATER if distance <= deep else BiomeData.Biome.SHALLOW_WATER
-		if distance <= deep + 175.0:
+		if distance <= bank:
 			return BiomeData.Biome.RIVER_BANK
 		return -1
 

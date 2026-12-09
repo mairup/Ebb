@@ -8,6 +8,7 @@ var worst_setup_usec := 0
 
 func _initialize() -> void:
 	_check_east_ford()
+	_check_gravel_shelf()
 	var climates: Dictionary[int, bool] = {}
 	var blocked_banks := 0
 	var lake_chains := 0
@@ -107,6 +108,28 @@ func _initialize() -> void:
 		" blocked transects, ", lake_chains, " lake chains, five climates, largest sheet build ",
 		worst_setup_usec / 1000.0, "ms, ", failures, " failures")
 	quit(1 if failures else 0)
+
+
+## At the east pass the gravel bar crosses the river on a slant. People who
+## were standing at the edge of the old shelf must still have safe footing.
+func _check_gravel_shelf() -> void:
+	const SEED := 2026
+	var geography := CountryGeography.new(SEED, Vector2i.ZERO)
+	var crossing := geography.port(Vector2i.RIGHT, 1)
+	var centers := PackedFloat32Array()
+	for across: float in [-160.0, 160.0]:
+		var gravel := PackedFloat32Array()
+		for along: int in range(-320, 321, 8):
+			var ground := geography.border_surface(crossing + Vector2(across, along))
+			if ground == BiomeData.Biome.RIVER_FORD:
+				gravel.append(along)
+			if absf(along) <= CountryGeography.FORD_WIDTH:
+				_check(ground != BiomeData.Biome.WATER, "charted shelf submerged", SEED)
+		_check(not gravel.is_empty(), "missing gravel at the east crossing", SEED)
+		if not gravel.is_empty():
+			centers.append((gravel[0] + gravel[-1]) * 0.5)
+	if centers.size() == 2:
+		_check(absf(centers[0] - centers[1]) > ExpeditionRoute.TILE_SIZE * 0.5, "gravel bar runs square across the channel", SEED)
 
 
 ## A three-hour run reached this bank off the marked line. A walker can take

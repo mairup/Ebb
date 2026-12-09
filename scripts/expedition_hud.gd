@@ -372,7 +372,7 @@ func _process(delta: float) -> void:
 	_stamp_age = minf(2.0, _stamp_age + delta)
 	if screen == Screen.PLAY:
 		var course := _chart.guidance_vector()
-		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), float(_xp) / maxi(_xp_needed, 1), _level, course, field_sign, prompt)
+		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), course, field_sign, prompt)
 		_message_time = maxf(0, _message_time - delta)
 		damage_flash = maxf(0, damage_flash - delta * 2.8)
 	elif screen == Screen.UPGRADE:
@@ -453,7 +453,7 @@ func _draw_cover() -> void:
 
 
 func _draw_play() -> void:
-	_field.condition(self, FieldLedger.HEADING, FieldLedger.BODY, hp, max_hp, _stamina, _stamina_max, _level, _xp, _xp_needed, damage_flash)
+	_field.condition(self, FieldLedger.HEADING, FieldLedger.BODY, damage_flash)
 	var sheet := _chart.CountryIndex.address(_chart.country.current) if _chart.country.available else ""
 	_field.course(self, FieldLedger.HEADING, FieldLedger.BODY, REGIONS[region], chapter, mission, _chart.pin_bearing(), sheet)
 	_field.field_notes(self, FieldLedger.HEADING, FieldLedger.BODY, status, _points, _message, _message_time, sheltered)

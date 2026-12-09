@@ -21,5 +21,12 @@ void fragment() {
 	vec3 detail = (pigment - mean_ink) / max(mean_ink, vec3(0.14));
 	float tone = dot(detail, vec3(0.30, 0.58, 0.12));
 	vec3 relief = clamp(mix(vec3(tone), detail, 0.65), vec3(-0.80), vec3(1.15));
-	COLOR.rgb = clamp(COLOR.rgb * (0.974 + 0.046 * grain_wash.r + relief * paint_strength * 0.83), 0.0, 1.0);
+	// A grazing light catches the north-west lip of the paper grain.
+	vec2 tooth_uv = p / 128.0;
+	float tooth = texture(grain, tooth_uv).r;
+	float neighbour = texture(grain, tooth_uv - vec2(2.0, 3.0) / 128.0).r;
+	float bevel = clamp((tooth - neighbour) * 0.65, -0.13, 0.13);
+	vec3 light = vec3(0.974 + 0.046 * grain_wash.r) + relief * paint_strength * 0.83;
+	light += bevel * paint_strength * vec3(1.0, 0.91, 0.72);
+	COLOR.rgb = clamp(COLOR.rgb * light, 0.0, 1.0);
 }

@@ -103,6 +103,10 @@ func _run() -> void:
 			_key(KEY_E)
 			_check(hud.screen == ExpeditionHUD.Screen.DIALOGUE, "read the field report from %s" % source.title)
 			_check(game.country.leads.has(game.country.goal_cell) and game.country.leads.size() == 2-i, "the witness and relay independently narrow the country bearings")
+			if i == 0:
+				_check(not hud.mission.contains(SurveyCountry.grid_name(game.country.goal_cell)), "one report keeps the true district uncertain")
+			else:
+				_check(hud.mission.contains(SurveyCountry.grid_name(game.country.goal_cell)), "the corroborated report puts the destination on the compass strap")
 			_key(KEY_E)
 			if not await _stock_up(source):
 				quit(1)
@@ -247,6 +251,8 @@ func _walk_country() -> bool:
 			print("Crossed %d watersheds, at %s of %s, %.1f active minutes, %.1f blood, %d meals." % [fords, game.country.cell, goal, hud.elapsed / 60.0, player.hp, meals])
 	if not await _travel(mission.target.id):
 		return false
+	if game.country.leads.size() == 1:
+		_check(hud.mission == "Search the local kilns", "arriving at the identified district gives a local search objective")
 	_key(KEY_E)
 	_check(hud.elapsed >= 1800.0, "first recovery takes at least thirty minutes of active, unpaused play")
 	return _won()

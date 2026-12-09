@@ -19,7 +19,9 @@ void fragment() {
 		vec3 magma = painted_wash(vec2(3.0, 2.0), magma_uv + vec2(0.01 * sin(t * 0.25 + warp.x), 0.012 * sin(t * 0.19 + warp.y)), vec2(128.0));
 		float hot = smoothstep(0.10, 0.63, magma.r - magma.b);
 		float pulse = texture(grain, p / 128.0 - vec2(t * 0.019, t * 0.027)).r;
-		COLOR.rgb = mix(COLOR.rgb * vec3(0.58, 0.57, 0.64), magma, 0.80) + hot * pulse * vec3(0.13, 0.049, 0.012);
+		// Confine the moving ember light to the painted hot seams.
+		float seam = hot * hot * smoothstep(0.28, 0.72, pulse);
+		COLOR.rgb = mix(COLOR.rgb * vec3(0.58, 0.57, 0.64), magma, 0.80) + seam * vec3(0.23, 0.095, 0.022);
 	} else {
 		float bend = sin(p.y * (TAU / 4096.0)) * 0.22;
 		vec2 drift = p - vec2(bend, 1.0) * t * 16.0;
@@ -27,12 +29,18 @@ void fragment() {
 		vec3 undertow = painted_wash(vec2(3.0, 3.0), drift / vec2(256.0, 128.0) + warp * 0.12, vec2(64.0, 128.0));
 		float ripple = sin(drift.y * 0.098175 + drift.x * 0.024544 + eddy * 6.0);
 		float crest = smoothstep(0.90, 1.0, ripple) * smoothstep(0.47, 0.78, eddy);
+		// Break long crests into short glints on the moving current.
+		float glint = smoothstep(0.33, 0.67, texture(grain, drift / vec2(128.0, 64.0)).r);
+		crest *= 0.35 + glint;
 		if (surface_kind == 0) {
 			COLOR.rgb = COLOR.rgb * 0.51 + undertow * 0.46 + crest * vec3(0.09, 0.13, 0.13);
 		} else {
 			vec3 gravel = painted_wash(vec2(2.0, 3.0), p / 128.0 + warp * 0.13 + vec2(ripple, eddy) * 0.008, vec2(128.0));
 			float depth = surface_kind == 2 ? 0.24 : 0.55;
 			vec3 bed = COLOR.rgb * (0.53 + 0.38 * eddy) + (gravel - vec3(0.23, 0.25, 0.23)) * 0.85;
+			// Light refracted onto gravel is most visible at the ford.
+			float caustic = smoothstep(0.69, 0.97, ripple) * (1.0 - depth) * glint;
+			bed += caustic * vec3(0.085, 0.092, 0.067);
 			COLOR.rgb = mix(bed, COLOR.rgb * 0.61 + undertow * 0.50, depth) + crest * vec3(0.07, 0.10, 0.095);
 		}
 	}

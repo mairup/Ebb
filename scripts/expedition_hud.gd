@@ -427,7 +427,7 @@ func _draw_cover() -> void:
 	FieldLedger.book(self)
 	var title := "Ebb"
 	var caption := "Field Survey"
-	var message := "Your arm went missing in the backcountry. Pack food at camp. Choose a border in your atlas, then visit shelters and relays for word of the kiln."
+	var message := "Relays and refuges hold clues to your missing arm. Pack food at camp. Press M for the map, then C for the atlas. Pin a district to find a crossing."
 	var flourish := "Mara’s camp   ·   Survey %d" % chapter
 	var heading_size := 193
 	if has_resume:

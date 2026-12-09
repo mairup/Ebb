@@ -20,7 +20,7 @@ var _blood := -1.0
 var _breath := -1.0
 var _research := 0.0
 var _level := -1
-var _needle := -PI / 2.0
+var _needle := NAN
 var _site := ""
 var _site_age := 0.0
 var _prompt := ""
@@ -36,8 +36,12 @@ func advance(delta: float, blood: float, breath: float, progress: float, level: 
 	_breath = lerpf(_breath, breath, ease_amount)
 	_research = 0.0 if _level != level else lerpf(_research, progress, ease_amount)
 	_level = level
-	var heading := bearing.angle() if not bearing.is_zero_approx() else -PI / 2.0
-	_needle = lerp_angle(_needle, heading, 1.0 - exp(-6.0 * delta))
+	if bearing.is_zero_approx():
+		_needle = NAN
+	elif is_nan(_needle):
+		_needle = bearing.angle()
+	else:
+		_needle = lerp_angle(_needle, bearing.angle(), 1.0 - exp(-6.0 * delta))
 	_site_age = minf(6.0, _site_age + delta) if _site == site else 0.0
 	_site = site
 	_prompt_age = minf(1.0, _prompt_age + delta) if _prompt == prompt else 0.0
@@ -48,9 +52,9 @@ func condition(hud: Control, heading: Font, body: Font, hp: float, maximum: floa
 	var jostle := Vector2(2.4 * hurt * sin(hurt * TAU), 0)
 	hud.draw_texture_rect(DRESSING, Rect2(Vector2(17, 15) + jostle, Vector2(463, 191)), false)
 	var x := 109.0 + jostle.x
-	_text(hud, heading, Vector2(x, 80), "Blood", 37, INK)
+	_text(hud, heading, Vector2(x, 77), "Blood", 29, INK)
 	var digits := "%d / %d" % [ceili(hp), roundi(maximum)]
-	hud.draw_string(heading, Vector2(x + 150, 77), digits, HORIZONTAL_ALIGNMENT_RIGHT, 176, 29, BLOOD)
+	_fitted(hud, heading, Vector2(x + 101, 77), digits, 37, 225, BLOOD, HORIZONTAL_ALIGNMENT_RIGHT)
 	_stroke(hud, Vector2(x, 92), 327, 14, maxf(0, _blood), BLOOD)
 	_text(hud, body, Vector2(x, 133), "Stamina", 24, INK)
 	_stroke(hud, Vector2(x + 100, 120), 123, 7, maxf(0, _breath), Color("#4c6048"))
@@ -80,15 +84,16 @@ func course(hud: Control, heading: Font, body: Font, region_name: String, chapte
 		var out := Vector2.UP.rotated(i * TAU / 8.0)
 		hud.draw_line(pivot + out * 30, pivot + out * (35 if i % 2 == 0 else 32), BRASS, 1.3, true)
 	hud.draw_string(body, pivot + Vector2(-13, -32), "N", HORIZONTAL_ALIGNMENT_CENTER, 26, 15, LINEN)
-	var along := Vector2.RIGHT.rotated(_needle)
-	var side := along.orthogonal()
-	hud.draw_colored_polygon(PackedVector2Array([pivot + along * 27, pivot + side * 4.5, pivot - side * 4.5]), Color("#e18d63"))
-	hud.draw_colored_polygon(PackedVector2Array([pivot - along * 22, pivot + side * 4.5, pivot - side * 4.5]), LINEN)
+	if not is_nan(_needle):
+		var along := Vector2.RIGHT.rotated(_needle)
+		var side := along.orthogonal()
+		hud.draw_colored_polygon(PackedVector2Array([pivot + along * 27, pivot + side * 4.5, pivot - side * 4.5]), Color("#e18d63"))
+		hud.draw_colored_polygon(PackedVector2Array([pivot - along * 22, pivot + side * 4.5, pivot - side * 4.5]), LINEN)
 	hud.draw_circle(pivot, 3.1, BRASS)
 	var left := r.position.x + 123.0
-	_fitted(hud, body, Vector2(left, 72), "%s   ·   %s" % [region_name, sheet if not sheet.is_empty() else "Survey %d" % chapter], 21, 365, BRASS)
-	_fitted(hud, heading, Vector2(left, 107), mission, 29, 359, LINEN)
-	var direction := bearing if not bearing.is_empty() else "M  Map  ·  C  Country atlas"
+	_fitted(hud, body, Vector2(left, 64), "%s   ·   %s" % [region_name, sheet if not sheet.is_empty() else "Survey %d" % chapter], 21, 365, BRASS)
+	_fitted(hud, heading, Vector2(left, 104), mission, 33, 359, LINEN)
+	var direction := bearing if not bearing.is_empty() else "No pin · M to choose a destination"
 	_fitted(hud, body, Vector2(left, 135), direction, 20, 365, Color("#e9dbb9"))
 
 
@@ -161,8 +166,8 @@ func _text(hud: Control, font: Font, at: Vector2, words: String, pixels: int, co
 	hud.draw_string(font, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, color)
 
 
-func _fitted(hud: Control, font: Font, at: Vector2, words: String, preferred: int, width: float, color: Color) -> void:
+func _fitted(hud: Control, font: Font, at: Vector2, words: String, preferred: int, width: float, color: Color, alignment: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	var pixels := preferred
 	while pixels > 17 and font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > width:
 		pixels -= 1
-	_text(hud, font, at, words, pixels, color)
+	hud.draw_string(font, at, words, alignment, width, pixels, color)

@@ -20,6 +20,10 @@ Open **Ebb-Backcountry.exe** and press **Enter**. In the source project, open `p
 - **Settlements.** Villages and dens each start with two or three residents. Villages can contain a freight thief and a masked pikeman. A thief can steal a carried item and keeps it when you leave. Recover it by returning and defeating that thief. Wildlife varies by biome. Six is the surface-wide limit for active guards. New posts become stronger as you gain levels and take later commissions. A previously visited post keeps its own strength and surviving residents.
 - **Terrain.** Pale, stony water is shallow enough to wade. The current can move you off your approach. Dark water and molten ground block travel. Marked routes have usable crossings. Fog, snow and rockfall change the value of the supplies in your pack.
 
+At a guarded den, two rising notes mark the moment a resident commits to an attack. Watch the marks on the ground. A Reed Heron lowers its bill along a single line. A Shale Moth spreads its wings and fires down two diverging lines, leaving a gap between them. The Fen Matriarch alternates the forked volley with a long thrust. The Fault Bellkeeper raises its bell over a ring. Stay inside the small circle or outside the large one, then move off the marked spot for its next strike.
+
+On seed **2026**, follow the west-northwest trail from Mara’s Camp to Reed Burrows for the Matriarch and her escort. Fault Hollow lies farther north. Underground, every third floor has a boss at the specimen case. The return rope and the passage to the next floor remain open.
+
 ## One blood reserve
 
 Start with 100 HP. Bleeding consumes 0.27 HP per second of active play. A blood shot costs 1 HP and a dodge costs 3. Sprinting draws on stamina, whose ceiling is **25 + 0.75 × current HP**. At 40 HP you can hold only 55 stamina. Healing buys both time and a longer escape. At a staffed sample bench you can also spend 8 HP for 12 research XP once per station per sheet.

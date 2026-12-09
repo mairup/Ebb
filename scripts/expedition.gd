@@ -119,6 +119,7 @@ func _ready() -> void:
 	groups.guard_fell.connect(_guard_fell)
 	add_child(sound)
 	sound.follow(player)
+	combat.hostile_windup.connect(sound.cue.bind(&"hostile_windup"))
 	add_child(atmosphere)
 	atmosphere.setup(player, $Player / Camera2D, world.world_seed)
 	atmosphere.rock_landed.connect(combat.rock_landed)
@@ -343,7 +344,12 @@ func _update_hud() -> void:
 	hud.kills = _kills
 	hud.status = player.get_status_text()
 	hud.mission = assignment.purpose()
-	if assignment.job == SurveyAssignment.Job.RADIO and not _on_job_sheet():
+	if assignment.job == SurveyAssignment.Job.ARM and country.leads.size() == 1:
+		var destination := country.leads[0]
+		hud.mission = "Search the local kilns" if destination == country.cell else "Reach %s" % SurveyCountry.grid_name(destination)
+	elif assignment.job == SurveyAssignment.Job.ARM and country.leads.size() == 2:
+		hud.mission = "Compare relay and refuge reports"
+	elif assignment.job == SurveyAssignment.Job.RADIO and not _on_job_sheet():
 		hud.mission = "Restore the relays on %s" % SurveyCountry.grid_name(country.job_cell)
 	var surface_at := underground.mouth.position if underground.floor_node != null else player.position
 	var crossing := country.next_pass(surface_at)

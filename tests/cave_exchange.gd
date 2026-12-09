@@ -34,6 +34,15 @@ func _run() -> void:
 	player.set_chalk_mark(camp_item)
 	player.position = mouth.position + SurveyPost.ROPE
 	game.groups.update(player.position, player.level)
+	var guard: Node2D = game.groups.living[Vector2i(mouth.id, 0)]
+	player.position = guard.global_position - ExpeditionCombat.PLAYER_CENTER + Vector2.RIGHT * 45.0
+	game.combat._physics_process(1.0 / 60.0)
+	_check(guard.state == ExpeditionCombat.Enemy.State.WINDUP and game.sound._warning.playing, "the surface attack tell and warning begin together")
+	player.position = game.atlas.camp
+	_press(KEY_E)
+	_check(game.hud.screen == ExpeditionHUD.Screen.DIALOGUE and not game.sound._warning.playing, "speaking to Mara cuts off the warning")
+	_press(KEY_E)
+	player.position = mouth.position + SurveyPost.ROPE
 	var roster: Dictionary = game.groups.snapshot()
 	game.combat.fire_player(player.position, Vector2.UP)
 	game.interact()
@@ -43,6 +52,10 @@ func _run() -> void:
 		quit(1)
 		return
 	_check(game.groups.living.is_empty() and game.groups.snapshot() == roster and game.combat.projectiles.is_empty(), "surface guards and missiles leave the active simulation")
+	var cave_guard: Node2D = down.floor_node._guards[0]
+	player.position = cave_guard.global_position - ExpeditionCombat.PLAYER_CENTER + Vector2.RIGHT * 45.0
+	game.combat._physics_process(1.0 / 60.0)
+	_check(cave_guard.state == ExpeditionCombat.Enemy.State.WINDUP and game.sound._warning.playing, "the next encounter has its own warning below ground")
 	_press(KEY_M)
 	_check(game.hud.screen == ExpeditionHUD.Screen.MAP and game.hud._chart.chalk_mark == camp_item, "the surface map retains its own chalk while underground")
 	_press(KEY_M)

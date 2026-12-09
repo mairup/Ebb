@@ -137,18 +137,27 @@ func _heron(step: float, matriarch: bool) -> void:
 	draw_polyline(neck, plumage, 8, true)
 	var tail := Vector2(-43, -30)
 	draw_colored_polygon(PackedVector2Array([tail, Vector2(-19,-50), Vector2(6,-53), Vector2(17,-45), Vector2(3,-31), Vector2(-16,-28)]), mantle)
+	# Pale breast and layered tail keep the body readable at camp-camera scale.
+	draw_colored_polygon(PackedVector2Array([Vector2(7,-51), Vector2(17,-45), Vector2(7,-33), Vector2(-4,-29), Vector2(1,-37)]), plumage.darkened(0.17))
+	draw_polyline(PackedVector2Array([tail, Vector2(-25,-36), Vector2(-15,-38)]), mantle.lightened(0.35), 2)
 	var wingtip := Vector2(-38, -40)
 	if spreading:
 		wingtip = Vector2(-30, -85)
 	elif moving:
 		wingtip.y += step * 3
-	for i: int in 3:
+	for i: int in 4:
 		var base := Vector2(7 - i * 5, -46 + i * 3)
-		var tip := wingtip + Vector2(i * 3, i * 5)
-		draw_colored_polygon(PackedVector2Array([base, tip + Vector2(9,-8), tip, base + Vector2(-9,6)]), plumage.darkened(i * 0.13))
+		var tip := wingtip + Vector2(i * 3, i * 4)
+		var quill := base.direction_to(tip)
+		var edge := quill.orthogonal()
+		var middle := base.lerp(tip, 0.6)
+		draw_colored_polygon(PackedVector2Array([base, middle + edge * 5, tip, middle - edge * 4, base - edge * 4]), plumage.darkened(i * 0.12))
+		draw_line(base, tip - quill * 3, mantle.lightened(0.22), 1.7, true)
 	draw_circle(head, 7, plumage)
 	draw_colored_polygon(PackedVector2Array([head + Vector2(4,-2), head + Vector2(34,2), head + Vector2(3,5)]), Color("#c78d4d"))
+	draw_line(head + Vector2(5,-2), head + Vector2(32,2), Color("#fbd699"), 2, true)
 	draw_circle(head + Vector2(3,-2), 2.4, INK)
+	draw_circle(head + Vector2(3.7,-2.7), 1, Color("#fff0b9"))
 	if matriarch:
 		for i: int in 3:
 			draw_line(head + Vector2(-2, -4), head + Vector2(-23 + i * 4,-7 - i * 5), Color("#c77b5d"), 3)
@@ -162,7 +171,13 @@ func _moth() -> void:
 		draw_colored_polygon(wing, Color("#4c4a60"))
 		draw_polyline(wing, Color("#adaab2"), 2)
 		draw_colored_polygon(PackedVector2Array([Vector2(0,0), Vector2(side * 18,9), Vector2(side * 5,26)]), Color("#847162"))
-		draw_line(Vector2(side * 5,-8), tip + Vector2(-side * 8,8), Color("#d9c489"), 3)
+		var vein := tip + Vector2(-side * 8, 8)
+		draw_colored_polygon(PackedVector2Array([Vector2(side * 4,-9), tip, vein]), Color("#77728a"))
+		draw_line(Vector2(side * 5,-8), vein, Color("#d9c489"), 2.5)
+		draw_line(vein, Vector2(side * 17,8), Color("#a49b92"), 2)
+		var eyespot := Vector2(side * 18 * flap, -6)
+		draw_circle(eyespot, 4.7, Color("#d9b685"))
+		draw_circle(eyespot + Vector2(side,-0.5), 2.7, INK)
 		draw_line(Vector2(side * 2,-12), Vector2(side * 9,-24), Color("#f0daae"), 2)
 	draw_line(Vector2(0,12), Vector2(0,-12), INK, 7)
 	draw_circle(Vector2(0,-12), 4, Color("#e1c281"))
@@ -179,8 +194,12 @@ func _bellkeeper(step: float) -> void:
 	var top := Vector2(0, -37 + lift)
 	var bell := PackedVector2Array([top + Vector2(-12,0), top + Vector2(11,0), top + Vector2(20,25), top + Vector2(31,36), top + Vector2(27,41), top + Vector2(-29,41), top + Vector2(-32,35), top + Vector2(-20,25)])
 	draw_colored_polygon(bell, Color("#987b50"))
+	draw_colored_polygon(PackedVector2Array([top + Vector2(-12,1), top + Vector2(-6,2), top + Vector2(-9,28), top + Vector2(-28,36), top + Vector2(-19,25)]), Color("#696657"))
 	draw_polyline(bell, INK, 3, true)
 	draw_colored_polygon(PackedVector2Array([top + Vector2(1,3), top + Vector2(9,3), top + Vector2(18,30), top + Vector2(7,28)]), Color("#d6b66e"))
+	draw_polyline(PackedVector2Array([top + Vector2(-15,13), top + Vector2(-3,15), top + Vector2(15,13)]), Color("#654d3e"), 2.5, true)
+	draw_ellipse(top + Vector2(-2,24), 5, 6, Color("#6a513e"))
+	draw_line(top + Vector2(-2,20), top + Vector2(0,25), Color("#e3c88a"), 2, true)
 	draw_line(top + Vector2(-27,35), top + Vector2(27,35), Color("#e1c887"), 4)
 	draw_circle(top + Vector2(sin(clock * 4.0) * 4.0,43), 6, Color("#4c3940"))
 

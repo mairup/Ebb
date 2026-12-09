@@ -453,9 +453,12 @@ func _draw() -> void:
 			bar_pos.y = -107.0 # Clear the crown and raised primaries.
 		if BOSS_NAMES.has(kind):
 			var title: String = BOSS_NAMES[kind]
-			var label_at := Vector2(-90, bar_pos.y - 9)
-			draw_string_outline(ThemeDB.fallback_font, label_at, title, HORIZONTAL_ALIGNMENT_CENTER, 180, 17, 4, Color("#20252c"))
-			draw_string(ThemeDB.fallback_font, label_at, title, HORIZONTAL_ALIGNMENT_CENTER, 180, 17, Color("#fff1cc"))
+			var font := ThemeDB.fallback_font
+			var label_width := ceilf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x) + 16
+			var plate := Rect2(-label_width * 0.5, bar_pos.y - 32, label_width, 28)
+			draw_rect(plate, Color("#29252a"))
+			draw_rect(plate, Color("#b29266"), false, 1.5)
+			draw_string(font, Vector2(plate.position.x, plate.end.y - 6), title, HORIZONTAL_ALIGNMENT_CENTER, label_width, 21, Color("#fff3d4"))
 		draw_rect(Rect2(bar_pos - Vector2(2, 2), Vector2(width + 4, 9)), Color("#1e2730"))
 		draw_rect(Rect2(bar_pos, Vector2(width * health / max_health, 5)), Color("#ff8b6f"))
 		for i: int in threat:

@@ -28,6 +28,9 @@ const COLORS := {
 
 var _world: Dictionary = {}
 var _layers: Array[TileMapLayer] = []
+# Only mixed shores, lava margins and unfinished chunk borders need sub-tile queries.
+var _contacts: Dictionary[Vector2i, Vector4i] = {}
+const CORNER_CELLS: Array[Vector2i] = [Vector2i(-1, -1), Vector2i.UP, Vector2i.LEFT, Vector2i.ZERO]
 
 # The sixteen painted swatches share the display palette of the survey map.
 const GROUND := preload("res://assets/backcountry_ground.png")
@@ -183,6 +186,7 @@ func render_world(world: Dictionary) -> void:
 	if not _ensure_initialized():
 		return
 	_world = world.duplicate()
+	_contacts.clear()
 	for layer: TileMapLayer in _layers:
 		layer.clear()
 	update_cells(world.keys())
@@ -191,6 +195,68 @@ func render_world(world: Dictionary) -> void:
 ## Surface under an actor's feet, or -1 outside the currently loaded chunks.
 func loaded_surface(tile: Vector2i) -> int:
 	return _world.get(tile, -1)
+
+
+## A foot, projectile or pickup uses the same four samples as the visible bank.
+func surface_at(local_at: Vector2, generator: ChunkGenerator) -> BiomeData.Biome:
+	var tile := ChunkGenerator.world_pos_to_tile(local_at, tile_set.tile_size)
+	var loaded := loaded_surface(tile)
+	var grid_position := local_at / Vector2(tile_set.tile_size) + Vector2.ONE * 0.5
+	var cell := Vector2i(grid_position.floor())
+	if loaded >= 0 and not _contacts.has(cell):
+		return loaded as BiomeData.Biome
+	var samples: Vector4i = _contacts.get(cell, Vector4i(-1, -1, -1, -1))
+	for i: int in 4:
+		if samples[i] < 0:
+			samples[i] = generator.sample_biome(cell + CORNER_CELLS[i])
+	var nearest := int(tile.x == cell.x) + 2 * int(tile.y == cell.y)
+	var base := samples[nearest]
+	if samples.x == samples.y and samples.x == samples.z and samples.x == samples.w:
+		return base as BiomeData.Biome
+	var uv := _contour_uv(grid_position - Vector2(cell), local_at)
+	var weights := Vector4((1.0 - uv.x) * (1.0 - uv.y), uv.x * (1.0 - uv.y), (1.0 - uv.x) * uv.y, uv.x * uv.y)
+	var wet := 0.0
+	var deep := 0.0
+	var ford := 0.0
+	var molten := 0.0
+	var nearest_dry := base
+	var dry_weight := -1.0
+	for i: int in 4:
+		var kind := _river_corner(samples[i])
+		var weight := weights[i]
+		if kind != River.DRY:
+			wet += weight
+			if kind == River.DEEP:
+				deep += weight
+			elif kind == River.FORD:
+				ford += weight
+		elif samples[i] == BiomeData.Biome.MOLTEN:
+			molten += weight
+		elif weight > dry_weight:
+			nearest_dry = samples[i]
+			dry_weight = weight
+	if wet >= 0.5:
+		if ford >= wet * 0.5:
+			return BiomeData.Biome.RIVER_FORD
+		if deep >= wet * 0.5:
+			return BiomeData.Biome.WATER
+		return BiomeData.Biome.SHALLOW_WATER
+	if molten >= 0.5:
+		return BiomeData.Biome.MOLTEN
+	if _river_corner(base) != River.DRY or base == BiomeData.Biome.MOLTEN:
+		return nearest_dry as BiomeData.Biome
+	return base as BiomeData.Biome
+
+
+## Mirrors contour_uv in survey_pigment.gdshaderinc. The bend vanishes at cell
+## centres and repeats with the 16384-pixel expedition sheet.
+static func _contour_uv(uv: Vector2, at: Vector2) -> Vector2:
+	var phase := at * (TAU / 1024.0)
+	var bend := Vector2(
+		0.14 * sin(3.0 * phase.y + sin(phase.x + phase.y)) + 0.065 * sin(8.0 * phase.y + 2.0 * phase.x),
+		0.14 * sin(3.0 * phase.x - sin(phase.y)) + 0.065 * sin(8.0 * phase.x + 2.0 * phase.y + 2.7))
+	var envelope := 4.0 * uv * (Vector2.ONE - uv)
+	return uv + bend * envelope * envelope
 
 
 ## Merges loaded cells and repaints affected corners, including chunk boundaries.
@@ -230,6 +296,7 @@ func _render_cell(cell: Vector2i) -> void:
 	var br: int = _world.get(cell, -1)
 	var count: int = 0
 	if tl == tr and tl == bl and tl == br:
+		_contacts.erase(cell)
 		if tl >= 0:
 			var river := _river_corner(tl)
 			if river == River.DRY:
@@ -254,6 +321,15 @@ func _render_cell(cell: Vector2i) -> void:
 			masks[biome] = masks.get(biome, 0) | (1 << corner)
 		var biomes: Array[int] = masks.keys()
 		biomes.sort()
+		# Molten rock is a movement hazard. Give it its actual corner mask
+		# on top of dry strata so the glowing edge matches surface_at().
+		if masks.has(BiomeData.Biome.MOLTEN):
+			biomes.erase(BiomeData.Biome.MOLTEN)
+			biomes.append(BiomeData.Biome.MOLTEN)
+		if wet_state != 0 or masks.has(BiomeData.Biome.MOLTEN) or samples.has(-1):
+			_contacts[cell] = Vector4i(tl, tr, bl, br)
+		else:
+			_contacts.erase(cell)
 		# Each coat extends under all higher coats. A base chosen on the other
 		# side of a tile edge then meets the same material at the shared corners.
 		var remaining := dry_corners

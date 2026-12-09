@@ -116,11 +116,7 @@ func _process(_delta: float) -> void:
 func sample_surface(at: Vector2) -> BiomeData.Biome:
 	if generator == null:
 		return fill_biome
-	var tile := ChunkGenerator.world_pos_to_tile(dual_grid.to_local(at), dual_grid.tile_set.tile_size)
-	var loaded := dual_grid.loaded_surface(tile)
-	if loaded >= 0:
-		return loaded as BiomeData.Biome
-	return generator.sample_biome(tile)
+	return dual_grid.surface_at(dual_grid.to_local(at), generator)
 
 
 ## Downstream pull. Stepping stones on the marked ford break the current.

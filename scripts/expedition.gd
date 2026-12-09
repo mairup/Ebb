@@ -452,7 +452,7 @@ func interact() -> void:
 				player.hp -= 8.0
 				player.stamina = minf(player.stamina, player.stamina_max)
 				player.grant_xp(12)
-				hud.notify("Blood sample entered in the field book.")
+				hud.notify("Blood sample collected.")
 	elif assignment.carrying and site.kind == &"refuge":
 		_finish(true)
 	elif _on_job_sheet() and assignment.job == SurveyAssignment.Job.RADIO and site.kind == &"relay":

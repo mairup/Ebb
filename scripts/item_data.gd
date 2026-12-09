@@ -20,7 +20,7 @@ const SUPPLIES := {
 	&"ice_cube": [24, "Ice Cube", "Three hits on one foe freeze it briefly."],
 	&"cracked_mirror": [25, "Cracked Mirror", "Shots skip once off a solid surface."],
 	&"fridge_magnet": [26, "Fridge Magnet", "Draws dropped food from twice as far."],
-	&"spare_battery": [27, "Spare Battery", "Keeps your last active effect going longer."],
+	&"spare_battery": [27, "Spare Battery", "Prolongs your last active combat effect."],
 	&"blood_ring": [28, "Blood Ring", "Third straight hit triples. Misses cost five blood."],
 	&"hemophilia": [29, "Hemophilia", "Your blood trail wounds pursuers."],
 }

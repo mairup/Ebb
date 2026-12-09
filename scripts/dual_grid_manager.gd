@@ -4,15 +4,11 @@ extends Node2D
 @export var tile_set: TileSet
 
 const BASE_BIOME := BiomeData.Biome.GRASS
-# The team's white atlas block supplies a paintable mask for each corner combination.
-const WHITE_BLOCK := Vector2i(0, 4)
-const WHITE_VALUE: float = 222.0 / 255.0
-const NEIGHBOR_TO_ATLAS := [
-	Vector2i.ZERO, Vector2i(3, 3), Vector2i(0, 2), Vector2i(1, 2),
-	Vector2i(0, 0), Vector2i(3, 2), Vector2i(2, 3), Vector2i(3, 1),
-	Vector2i(1, 3), Vector2i(0, 1), Vector2i(1, 0), Vector2i(2, 2),
-	Vector2i(3, 0), Vector2i(2, 0), Vector2i(1, 1), Vector2i(2, 1)
-]
+# Four bits describe one surface at the four surrounding cell centres.
+const ALL_CORNERS := 15
+# Water stores two bits per corner: dry, shallow, deep, or ford.
+enum River { DRY, SHALLOW, DEEP, FORD }
+const WATER_SOURCE := 1
 # Ground colors are intentionally quieter than enemies, blood shots and the beacon.
 const COLORS := {
 	BiomeData.Biome.GRASS: Color("#5b6856"), BiomeData.Biome.WATER: Color("#344c50"),
@@ -93,9 +89,9 @@ func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	surfaces[BiomeData.Biome.ROCKY_TRAIL] = _ground_material(13, 12, 0.96, 0.92)
 	surfaces[BiomeData.Biome.LAVA_TRAIL] = _ground_material(9, 12, 0.98, 0.94)
 	surfaces[BiomeData.Biome.WATER] = _flow_material(0)
-	surfaces[BiomeData.Biome.SHALLOW_WATER] = _flow_material(1)
-	surfaces[BiomeData.Biome.RIVER_FORD] = _flow_material(2)
 	surfaces[BiomeData.Biome.MOLTEN] = _flow_material(3)
+	for trail: int in BiomeData.TRAILS:
+		surfaces[trail].set_shader_parameter("walked_path", true)
 	return surfaces
 
 
@@ -109,25 +105,38 @@ func _ensure_initialized() -> bool:
 	if tile_set == null or not tile_set.has_source(0):
 		push_error("DualGridManager requires the terrain atlas.")
 		return false
-	var team_atlas := tile_set.get_source(0) as TileSetAtlasSource
-	var atlas := TileSetAtlasSource.new()
-	# The mask combines the original atlas outline with a smooth curve through
-	# the same four corners. Alpha encodes a 24-pixel signed distance on each side.
-	atlas.texture = preload("res://assets/terrain_shoulders.png")
-	atlas.texture_region_size = team_atlas.texture_region_size
+	# All tiles share one white quad. Each alternative carries its four terrain
+	# samples as vertex data so the shaders can trace a continuous contour.
+	var blank := Image.create_empty(tile_set.tile_size.x, tile_set.tile_size.y, false, Image.FORMAT_RGBA8)
+	blank.fill(Color.WHITE)
+	var texture := ImageTexture.create_from_image(blank)
+	var ground := TileSetAtlasSource.new()
+	ground.texture_region_size = tile_set.tile_size
+	ground.texture = texture
+	var river := TileSetAtlasSource.new()
+	river.texture_region_size = tile_set.tile_size
+	river.texture = texture
 	var runtime_set := TileSet.new()
 	runtime_set.tile_size = tile_set.tile_size
-	runtime_set.add_source(atlas, 0)
+	runtime_set.add_source(ground, 0)
+	runtime_set.add_source(river, WATER_SOURCE)
+	ground.create_tile(Vector2i.ZERO)
+	river.create_tile(Vector2i.ZERO)
 	var materials := _surface_materials()
-	for mask: int in range(1, 16):
-		var uv: Vector2i = NEIGHBOR_TO_ATLAS[mask] + WHITE_BLOCK
-		atlas.create_tile(uv)
-		for surface: int in COLORS:
-			var id: int = atlas.create_alternative_tile(uv, surface + 1)
+	for surface: int in materials:
+		if surface == BiomeData.Biome.WATER:
+			continue
+		for mask: int in range(1, ALL_CORNERS + 1):
+			var id := ground.create_alternative_tile(Vector2i.ZERO, _ground_variant(surface, mask))
 			var color: Color = COLORS[surface]
-			var data := atlas.get_tile_data(uv, id)
-			data.modulate = Color(color.r / WHITE_VALUE, color.g / WHITE_VALUE, color.b / WHITE_VALUE)
+			var data := ground.get_tile_data(Vector2i.ZERO, id)
+			data.modulate = Color(color, float(mask) / ALL_CORNERS)
 			data.material = materials[surface]
+	for state: int in range(1, 256):
+		var id := river.create_alternative_tile(Vector2i.ZERO, state)
+		var data := river.get_tile_data(Vector2i.ZERO, id)
+		data.modulate = _river_masks(state)
+		data.material = materials[BiomeData.Biome.WATER]
 	# Four sampled corners allow at most four distinct surfaces in one display cell.
 	for index: int in 4:
 		var layer := TileMapLayer.new()
@@ -140,6 +149,33 @@ func _ensure_initialized() -> bool:
 		move_child(layer, index)
 		_layers.append(layer)
 	return true
+
+
+func _ground_variant(surface: int, mask: int) -> int:
+	return (surface << 4) | mask
+
+
+func _river_corner(surface: int) -> River:
+	match surface:
+		BiomeData.Biome.WATER: return River.DEEP
+		BiomeData.Biome.SHALLOW_WATER: return River.SHALLOW
+		BiomeData.Biome.RIVER_FORD: return River.FORD
+		_: return River.DRY
+
+
+func _river_masks(state: int) -> Color:
+	var wet := 0
+	var deep := 0
+	var ford := 0
+	for corner: int in 4:
+		var kind := (state >> (corner * 2)) & 3
+		if kind != River.DRY:
+			wet |= 1 << corner
+		if kind == River.DEEP:
+			deep |= 1 << corner
+		elif kind == River.FORD:
+			ford |= 1 << corner
+	return Color(float(wet) / ALL_CORNERS, float(deep) / ALL_CORNERS, float(ford) / ALL_CORNERS)
 
 
 ## Draws all surfaces in [param world] from scratch.
@@ -195,20 +231,39 @@ func _render_cell(cell: Vector2i) -> void:
 	var count: int = 0
 	if tl == tr and tl == bl and tl == br:
 		if tl >= 0:
-			_layers[0].set_cell(cell, 0, NEIGHBOR_TO_ATLAS[15] + WHITE_BLOCK, tl + 1)
+			var river := _river_corner(tl)
+			if river == River.DRY:
+				_layers[0].set_cell(cell, 0, Vector2i.ZERO, _ground_variant(tl, ALL_CORNERS))
+			else:
+				# 0b01010101 repeats the same two-bit state in all four corners.
+				_layers[0].set_cell(cell, WATER_SOURCE, Vector2i.ZERO, river * 85)
 			count = 1
 	else:
 		var masks: Dictionary[int, int] = {}
-		var bit: int = 1
-		for surface: int in [tl, tr, bl, br]:
+		var wet_state := 0
+		var dry_corners := 0
+		var samples: Array[int] = [tl, tr, bl, br]
+		for corner: int in samples.size():
+			var surface := samples[corner]
+			var river := _river_corner(surface)
+			if river != River.DRY:
+				wet_state |= river << (2 * corner)
+				continue
 			var biome: int = BASE_BIOME if surface < 0 else surface
-			masks[biome] = masks.get(biome, 0) | bit
-			bit <<= 1
+			dry_corners |= 1 << corner
+			masks[biome] = masks.get(biome, 0) | (1 << corner)
 		var biomes: Array[int] = masks.keys()
 		biomes.sort()
+		# Each coat extends under all higher coats. A base chosen on the other
+		# side of a tile edge then meets the same material at the shared corners.
+		var remaining := dry_corners
 		for biome: int in biomes:
-			var mask: int = 15 if count == 0 else masks[biome]
-			_layers[count].set_cell(cell, 0, NEIGHBOR_TO_ATLAS[mask] + WHITE_BLOCK, biome + 1)
+			var coat := ALL_CORNERS if count == 0 else remaining
+			_layers[count].set_cell(cell, 0, Vector2i.ZERO, _ground_variant(biome, coat))
+			remaining &= ~masks[biome]
+			count += 1
+		if wet_state != 0:
+			_layers[count].set_cell(cell, WATER_SOURCE, Vector2i.ZERO, wet_state)
 			count += 1
 	for index: int in range(count, _layers.size()):
 		_layers[index].erase_cell(cell)

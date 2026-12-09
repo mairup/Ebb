@@ -3,14 +3,14 @@ shader_type canvas_item;
 uniform sampler2D grain : repeat_enable, filter_linear;
 #include "res://assets/survey_pigment.gdshaderinc"
 // Water packs corner masks for all wet ground, deep channel, and ford in RGB.
-// Lava keeps its painted tint and uses the alpha channel for its own corners.
+// Lava keeps its painted tint and packs its coat into the alpha byte.
 uniform int surface_kind = 0;
 varying vec2 world_pos;
 varying flat vec4 corner_masks;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
-	corner_masks = floor(COLOR * 15.0 + 0.5);
+	corner_masks = floor(COLOR * vec4(15, 15, 15, 255) + 0.5);
 }
 
 // Wind catches the faces of the same low waves over both shoals and channels.
@@ -40,7 +40,7 @@ void fragment() {
 		// Confine the moving ember light to the painted hot seams.
 		float seam = hot * hot * smoothstep(0.28, 0.72, pulse);
 		COLOR.rgb = mix(COLOR.rgb * vec3(0.58, 0.57, 0.64), magma, 0.80) + seam * vec3(0.23, 0.095, 0.022);
-		float edge = terrain_coverage(corner_masks.a, weights);
+		float edge = coat_coverage(corner_masks.a, weights);
 		COLOR.a = smoothstep(0.38, 0.62, edge + (field - 0.5) * 0.11);
 	} else {
 		float wet = terrain_coverage(corner_masks.r, weights);

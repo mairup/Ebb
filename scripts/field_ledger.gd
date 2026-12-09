@@ -47,11 +47,15 @@ static func turn_page(canvas: CanvasItem, age: float) -> void:
 	if age >= 0.34:
 		return
 	var rest := pow(maxf(0.0, 1.0 - age / 0.34), 1.7)
+	var height := 408.0 * rest
+	# Once the fold is shorter than one design pixel its vertices converge.
+	if height < 1.0:
+		return
 	var corner := BOOK_RECT.position + Vector2(BOOK_RECT.size.x - 26, 29)
 	var along := corner - Vector2(745.0 * rest, 0)
-	var down := corner + Vector2(0, 408.0 * rest)
+	var down := corner + Vector2(0, height)
 	var fold := corner + Vector2(-270.0, 146.0) * rest
-	canvas.draw_colored_polygon(PackedVector2Array([along + Vector2(4,4),corner,down + Vector2(0,9),fold + Vector2(0,13)]), Color("#30261d5b"))
+	canvas.draw_colored_polygon(PackedVector2Array([along + Vector2(4,4) * rest, corner, down + Vector2(0,9) * rest, fold + Vector2(0,13) * rest]), Color("#30261d5b"))
 	canvas.draw_colored_polygon(PackedVector2Array([along,corner,down,fold]), Color("#d6bd91"))
 	canvas.draw_colored_polygon(PackedVector2Array([along,fold,down]), Color("#ecd9b2"))
 	canvas.draw_line(along, fold, EDGE, 1, true)

@@ -47,4 +47,5 @@ Any asset downloaded from an external source (itch.io, OpenGameArt, Freesound,
 
 | Asset | Author | Source | License |
 |---|---|---|---|
-| _(none yet)_ | | | |
+| Radley Regular and Italic | The Radley Project Authors | [Radley](https://github.com/googlefonts/RadleyFont) | [SIL Open Font License 1.1](assets/fonts/radley-OFL.txt) |
+| Spectral Medium | The Spectral Project Authors | [Spectral](https://github.com/productiontype/Spectral) | [SIL Open Font License 1.1](assets/fonts/spectral-OFL.txt) |

@@ -14,8 +14,8 @@ signal fresh_requested
 
 enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT, MAP, UPGRADE }
 const BASE := Vector2(1920, 1080)
-const ADVANCES := ["Max HP", "Shot damage", "Fire rate", "Movement"]
-const GAINS := ["+5 HP", "+5%", "+5%", "+3%"]
+const ADVANCES := ["Blood reserve", "Stronger shot", "Quick hands", "Sure footing"]
+const GAINS := ["Holds 5 more blood", "5% more shot damage", "5% faster firing", "3% more speed"]
 const PAPER := Color("#e8e4cf")
 const STOCK := Color("#d0cbb5")
 const INK := Color("#171e1d")
@@ -83,14 +83,10 @@ var _page_age: float = 1.0
 var _stamp_age: float = 2.0
 var _stamp_pick: int = -1
 var _stamp_rank: int = 0
-var _book_body := SystemFont.new()
-var _pencil := SystemFont.new()
 const FRESH_LINK := Rect2(242, 804, 519, 58)
 const JOURNAL_MAP := Rect2(574, 858, 290, 65)
 const BANK_POINT := Rect2(1438, 866, 280, 62)
 var _paper_grain: Texture2D
-var _serif := SystemFont.new()
-var _body := SystemFont.new()
 
 
 func _ready() -> void:
@@ -99,26 +95,20 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_paper_grain = _print_grain()
-	_serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif"])
-	_serif.font_weight = 700
-	_body.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
-	_book_body.font_names = PackedStringArray(["Georgia", "Liberation Serif", "DejaVu Serif"])
-	_pencil.font_names = PackedStringArray(["Segoe Print", "Palatino Linotype", "Georgia", "DejaVu Serif"])
-	_pencil.font_italic = true
-	_notes.add_theme_font_override("normal_font", _book_body)
+	_notes.add_theme_font_override("normal_font", FieldLedger.BODY)
 	_notes.add_theme_font_size_override("normal_font_size", 28)
 	_notes.add_theme_color_override("default_color", FieldLedger.INK)
 	_notes.add_theme_constant_override("line_separation", 3)
 	_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_notes)
 	add_child(_button)
-	_button.add_theme_font_override("font", _book_body)
+	_button.add_theme_font_override("font", FieldLedger.BODY)
 	_button.add_theme_font_size_override("font_size", 29)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_button.add_theme_color_override(state, PAPER)
-	_button.add_theme_stylebox_override("normal", _button_style(FieldLedger.MOSS, Color("#927749")))
-	_button.add_theme_stylebox_override("hover", _button_style(Color("#536345"), Color("#ae8448")))
-	_button.add_theme_stylebox_override("pressed", _button_style(Color("#313e2c"), FieldLedger.GOLD))
+	_button.add_theme_stylebox_override("normal", _button_style(Color.WHITE))
+	_button.add_theme_stylebox_override("hover", _button_style(Color(1.25, 1.18, 1.05)))
+	_button.add_theme_stylebox_override("pressed", _button_style(Color("#c5b98f")))
 	var focus_style := StyleBoxFlat.new()
 	focus_style.draw_center = false
 	focus_style.set_border_width_all(2)
@@ -127,7 +117,7 @@ func _ready() -> void:
 	_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_button.focus_mode = Control.FOCUS_ALL
 	_button.pressed.connect(_primary)
-	_chart.setup(_serif, _book_body, _pencil, _paper_grain)
+	_chart.setup(FieldLedger.HEADING, FieldLedger.BODY, FieldLedger.HAND, _paper_grain)
 	add_child(_chart)
 	_chart.pin_requested.connect(site_pinned.emit)
 	_chart.country_requested.connect(country_pinned.emit)
@@ -136,16 +126,13 @@ func _ready() -> void:
 	show_screen(Screen.TITLE)
 
 
-func _button_style(fill: Color, outline: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.set_border_width_all(1)
-	style.border_width_left = 4
-	style.set_corner_radius_all(3)
-	style.shadow_color = Color("#4b352d65")
-	style.shadow_size = 2
-	style.shadow_offset = Vector2(1,3)
-	style.border_color = outline
+func _button_style(tint: Color) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = FieldReadout.STRAP
+	# Keep the stitched canvas and brass tip from the same strap used in the field.
+	style.region_rect = Rect2(180, 19, 540, 191)
+	style.texture_margin_right = 33.0
+	style.modulate_color = tint
 	return style
 
 
@@ -167,7 +154,7 @@ func _layout() -> void:
 	_chart.scale = Vector2.ONE * k
 	_notes.position = origin + Vector2(173, 423) * k
 	_notes.scale = Vector2.ONE * k
-	_notes.size = Vector2(710, 240)
+	_notes.size = Vector2(710, 151)
 	var corner := Vector2(164, 715)
 	if screen == Screen.PAUSE:
 		corner = Vector2(170, 858)
@@ -186,16 +173,16 @@ func show_screen(next: Screen) -> void:
 	_button.visible = screen in [Screen.TITLE, Screen.PAUSE, Screen.DIALOGUE, Screen.VICTORY, Screen.DEFEAT]
 	_chart.visible = screen == Screen.MAP
 	match screen:
-		Screen.TITLE: _button.text = "Resume expedition   ↗" if has_resume else "Set out   ↗"
+		Screen.TITLE: _button.text = "Resume expedition" if has_resume else "Set out"
 		Screen.PAUSE:
 			_button.text = "Close journal"
 			var entries := journal_notes.duplicate()
 			entries.reverse()
 			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "Notes from the field will collect here."
 			_notes.get_v_scroll_bar().value = 0.0
-		Screen.DIALOGUE: _button.text = "Continue   ↗"
-		Screen.VICTORY: _button.text = "Accept next survey   ↗"
-		Screen.DEFEAT: _button.text = "Accept rescue   ↗"
+		Screen.DIALOGUE: _button.text = "Continue"
+		Screen.VICTORY: _button.text = "Accept next survey"
+		Screen.DEFEAT: _button.text = "Accept rescue"
 		Screen.MAP:
 			_chart.chapter = chapter
 			_chart.seed_value = seed_value
@@ -360,13 +347,13 @@ func _mouse_event(event: InputEventMouse) -> void:
 				get_viewport().set_input_as_handled()
 				map_requested.emit()
 		Screen.PLAY:
-			if pressed and FieldReadout.tag_rect(_body, FieldReadout.MAP_TAG, "M", "Map", 22).has_point(at):
+			if pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.MAP_TAG, "M", "Map", 22).has_point(at):
 				get_viewport().set_input_as_handled()
 				map_requested.emit()
-			elif pressed and FieldReadout.tag_rect(_body, FieldReadout.JOURNAL_TAG, "J", "Journal", 22).has_point(at):
+			elif pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.JOURNAL_TAG, "J", "Journal", 22).has_point(at):
 				get_viewport().set_input_as_handled()
 				pause_requested.emit()
-			elif pressed and _points > 0 and FieldReadout.tag_rect(_body, FieldReadout.TRAINING_TAG, "U", "Choose training", 24).has_point(at):
+			elif pressed and _points > 0 and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.TRAINING_TAG, "U", "Choose training", 24).has_point(at):
 				get_viewport().set_input_as_handled()
 				upgrades_requested.emit()
 			elif pressed and not prompt.is_empty() and _field.prompt_rect.has_point(at):
@@ -427,7 +414,7 @@ func _draw_cover() -> void:
 	FieldLedger.book(self)
 	var title := "Ebb"
 	var caption := "Field Survey"
-	var message := "Relays and refuges hold clues to your missing arm. Pack food at camp. Press M for the map, then C for the atlas. Pin a district to find a crossing."
+	var message := "Pack food at camp. Relays and refuges hold clues to your arm. M opens the map, then C the atlas. Pin a district to find a crossing."
 	var flourish := "Mara’s camp   ·   Survey %d" % chapter
 	var heading_size := 193
 	if has_resume:
@@ -446,30 +433,30 @@ func _draw_cover() -> void:
 			message = "The search party found you in %s. You wake at your last safe footing with meat and your field book. Your pack lies where you fell." % REGIONS[region]
 			flourish = "From the infirmary   ·   Survey %d" % chapter
 			heading_size = 94
-	_label(flourish, Vector2(164, 196), 32, FieldLedger.OXBLOOD, _pencil)
+	_label(flourish, Vector2(164, 196), 32, FieldLedger.OXBLOOD, FieldLedger.HAND)
 	FieldLedger.rule(self, Vector2(163,224), Vector2(841,224))
-	_label(title, Vector2(149, 430), heading_size, FieldLedger.INK, _serif)
-	_label(caption, Vector2(165, 490), 47, FieldLedger.OXBLOOD, _pencil)
-	_paragraph(message, Vector2(165, 581), 668, 33, FieldLedger.INK, _book_body)
-	_label("Enter", Vector2(622, 757), 26, FieldLedger.PENCIL, _pencil)
+	_label(title, Vector2(149, 430), heading_size, FieldLedger.INK, FieldLedger.HEADING)
+	_label(caption, Vector2(165, 490), 47, FieldLedger.OXBLOOD, FieldLedger.HAND)
+	_paragraph(message, Vector2(165, 553), 668, 30, FieldLedger.INK, FieldLedger.BODY)
+	_label("Enter", Vector2(622, 757), 26, FieldLedger.PENCIL, FieldLedger.HAND)
 	if screen == Screen.VICTORY or (screen == Screen.TITLE and has_resume):
-		_label("R   Start a fresh expedition", FRESH_LINK.position + Vector2(3,40), 27, FieldLedger.INK, _book_body)
+		_label("R   Start a fresh expedition", FRESH_LINK.position + Vector2(3,40), 27, FieldLedger.INK, FieldLedger.BODY)
 	elif screen == Screen.TITLE:
-		_label("Field progress saves as you travel.", Vector2(245, 852), 26, FieldLedger.PENCIL, _pencil)
+		_label("Field progress saves as you travel.", Vector2(245, 852), 26, FieldLedger.PENCIL, FieldLedger.HAND)
 	FieldLedger.rule(self, Vector2(244,891), Vector2(839,891))
 	if screen == Screen.TITLE:
-		_label("WASD  walk     E  inspect     M  map     J  journal", Vector2(245,942), 25, FieldLedger.INK, _book_body)
+		_label("WASD  walk     E  inspect     M  map     J  journal", Vector2(245,942), 25, FieldLedger.INK, FieldLedger.BODY)
 	else:
-		_label(_stats(), Vector2(245,934), 25, FieldLedger.PENCIL, _book_body)
+		_label(_stats(), Vector2(245,934), 25, FieldLedger.PENCIL, FieldLedger.BODY)
 		if screen == Screen.VICTORY:
-			_label("%d of 12 catalogue records filed" % catalogue.size(), Vector2(245,974), 24, FieldLedger.PENCIL, _pencil)
+			_label("%d of 12 catalogue records filed" % catalogue.size(), Vector2(245,974), 24, FieldLedger.PENCIL, FieldLedger.HAND)
 
 
 func _draw_play() -> void:
-	_field.condition(self, _serif, _body, hp, max_hp, _stamina, _stamina_max, _level, _xp, _xp_needed, damage_flash)
+	_field.condition(self, FieldLedger.HEADING, FieldLedger.BODY, hp, max_hp, _stamina, _stamina_max, _level, _xp, _xp_needed, damage_flash)
 	var sheet := _chart.CountryIndex.address(_chart.country.current) if _chart.country.available else ""
-	_field.course(self, _serif, _body, REGIONS[region], chapter, mission, _chart.pin_bearing(), sheet)
-	_field.field_notes(self, _serif, _body, status, _points, _message, _message_time, sheltered)
+	_field.course(self, FieldLedger.HEADING, FieldLedger.BODY, REGIONS[region], chapter, mission, _chart.pin_bearing(), sheet)
+	_field.field_notes(self, FieldLedger.HEADING, FieldLedger.BODY, status, _points, _message, _message_time, sheltered)
 	if damage_flash > 0.0:
 		_wash(Rect2(0, 0, 315, BASE.y), Color(0.48, 0.12, 0.06, damage_flash * 0.36), Color.TRANSPARENT)
 		_wash(Rect2(BASE.x - 315, 0, 315, BASE.y), Color.TRANSPARENT, Color(0.48, 0.12, 0.06, damage_flash * 0.36))
@@ -492,15 +479,15 @@ func _select_upgrade(index: int) -> void:
 
 func _draw_upgrades() -> void:
 	FieldLedger.book(self)
-	_label("Level %d · Survey %d" % [_level,chapter], Vector2(151,149), 28, FieldLedger.OXBLOOD, _pencil)
-	_label("Field training", Vector2(143,240), 83, FieldLedger.INK, _serif)
+	_label("Level %d · Survey %d" % [_level,chapter], Vector2(151,149), 28, FieldLedger.OXBLOOD, FieldLedger.HAND)
+	_label("Field training", Vector2(143,240), 83, FieldLedger.INK, FieldLedger.HEADING)
 	FieldLedger.slip(self, Rect2(1330,122,436,93))
-	_label("%d training point%s to spend" % [_points,"s" if _points != 1 else ""], Vector2(1354,178), 29, FieldLedger.INK, _book_body)
+	_label("%d training point%s to spend" % [_points,"s" if _points != 1 else ""], Vector2(1354,178), 29, FieldLedger.INK, FieldLedger.BODY)
 	FieldLedger.tack(self, Vector2(1740,140))
 	var explanations := [
-		"Carry a larger blood reserve. Current health stays the same.",
-		"Each blood shot hits harder. The gain uses base damage.",
-		"Shorten the wait between shots. Firing still costs 1 HP.",
+		"Make room for a deeper reserve. Food will fill it.",
+		"Put more force behind every blood shot.",
+		"Ready the next shot sooner. Each shot draws one blood.",
 		"Walk, run and wade faster, up to the speed of a dodge.",
 	]
 	for i: int in 4:
@@ -513,18 +500,18 @@ func _draw_upgrades() -> void:
 		var corner := top + Vector2(38,40)
 		if focused:
 			draw_arc(corner+Vector2(0,-5),20,0.12,TAU-0.18,30,FieldLedger.OXBLOOD,2.4,true)
-		_label(str(i+1), corner + Vector2(-7,4), 25, FieldLedger.OXBLOOD, _book_body)
-		_label("Rank %d" % _ranks[i], top + Vector2(266,49), 23, FieldLedger.PENCIL, _pencil)
+		_label(str(i+1), corner + Vector2(-7,4), 25, FieldLedger.OXBLOOD, FieldLedger.BODY)
+		_label("Rank %d" % _ranks[i], top + Vector2(266,49), 23, FieldLedger.PENCIL, FieldLedger.HAND)
 		var cell := FieldLedger.PLATES.get_size() * 0.5
 		var source := Rect2(Vector2(i % 2, floori(i / 2.0)) * cell, cell)
 		draw_texture_rect_region(FieldLedger.PLATES, Rect2(top + Vector2(75, 63), Vector2(236, 236)), source, Color(1.0, 0.97, 0.91))
 		FieldLedger.rule(self, top+Vector2(25,317), top+Vector2(361,317))
-		_label(ADVANCES[i], top+Vector2(23,365), 38, FieldLedger.INK, _serif)
-		_label(GAINS[i], top+Vector2(24,414), 40, FieldLedger.OXBLOOD, _book_body)
-		_paragraph(explanations[i], top+Vector2(24,453),338,24,FieldLedger.INK,_book_body)
+		_label(ADVANCES[i], top+Vector2(23,365), 38, FieldLedger.INK, FieldLedger.HEADING)
+		_label(GAINS[i], top+Vector2(24,412), 29, FieldLedger.OXBLOOD, FieldLedger.HAND)
+		_paragraph(explanations[i], top+Vector2(24,453),338,24,FieldLedger.INK,FieldLedger.BODY)
 	FieldLedger.slip(self,Rect2(139,865,1631,76))
-	_label("1–4   Choose     ·     ←  →   Browse     ·     Enter   Confirm", Vector2(164,915), 25, FieldLedger.PENCIL, _book_body)
-	_label("Esc   Keep the point", BANK_POINT.position + Vector2(8,46), 25, FieldLedger.INK, _pencil)
+	_label("1–4   Choose     ·     ←  →   Browse     ·     Enter   Confirm", Vector2(164,915), 25, FieldLedger.PENCIL, FieldLedger.BODY)
+	_label("Esc   Keep the point", BANK_POINT.position + Vector2(8,46), 25, FieldLedger.INK, FieldLedger.HAND)
 
 
 func _draw_training_stamp() -> void:
@@ -543,8 +530,8 @@ func _draw_training_stamp() -> void:
 	var ink := Color(FieldLedger.OXBLOOD,fade)
 	draw_arc(Vector2(-154,-1),26,0.11,TAU-0.24,32,ink,3.8,true)
 	draw_polyline(PackedVector2Array([Vector2(-168,-2),Vector2(-156,12),Vector2(-136,-17)]),ink,4,true)
-	_label(ADVANCES[_stamp_pick],Vector2(-105,-3),33,ink,_serif)
-	_label("Rank %d   ·   %s" % [_stamp_rank, GAINS[_stamp_pick]],Vector2(-105,35),23,ink,_pencil)
+	_label(ADVANCES[_stamp_pick],Vector2(-105,-3),33,ink,FieldLedger.HEADING)
+	_label("Training rank %d" % _stamp_rank,Vector2(-105,35),23,ink,FieldLedger.HAND)
 	_menu_transform()
 
 
@@ -554,43 +541,47 @@ func _stone_record() -> String:
 
 func _draw_journal() -> void:
 	FieldLedger.book(self)
-	_label("Survey %d · Mara’s expedition ledger" % chapter,Vector2(171,157),28,FieldLedger.OXBLOOD,_pencil)
-	_label("Field journal",Vector2(164,246),75,FieldLedger.INK,_serif)
+	_label("Survey %d · Mara’s expedition ledger" % chapter,Vector2(171,157),28,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	_label("Field journal",Vector2(164,246),75,FieldLedger.INK,FieldLedger.HEADING)
 	FieldLedger.rule(self,Vector2(170,268),Vector2(875,268))
-	_label("Our commission",Vector2(172,318),25,FieldLedger.PENCIL,_pencil)
-	_label(mission,Vector2(170,363),34,FieldLedger.INK,_serif)
-	_label("Observations",Vector2(172,406),25,FieldLedger.OXBLOOD,_pencil)
+	_label("Our commission",Vector2(172,318),25,FieldLedger.PENCIL,FieldLedger.HAND)
+	_label(mission,Vector2(170,363),34,FieldLedger.INK,FieldLedger.HEADING)
+	_label("Observations",Vector2(172,406),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
 	if _notes.get_v_scroll_bar().visible:
-		_label("↑ ↓  Turn notes",Vector2(711,404),20,FieldLedger.PENCIL,_book_body)
+		_label("↑ ↓  Turn notes",Vector2(711,404),20,FieldLedger.PENCIL,FieldLedger.BODY)
+	FieldLedger.rule(self, Vector2(171,583), Vector2(875,583))
+	_label("Blood   %d of %d" % [ceili(hp), roundi(max_hp)], Vector2(172,622), 26, FieldLedger.OXBLOOD, FieldLedger.HAND)
+	_label("Breath   %d of %d" % [roundi(_stamina), roundi(_stamina_max)], Vector2(526,622), 26, FieldLedger.INK, FieldLedger.HAND)
+	_label("Field training   ·   Level %d   ·   %d of %d marks" % [_level, _xp, _xp_needed], Vector2(172,657), 24, FieldLedger.PENCIL, FieldLedger.BODY)
 	FieldLedger.rule(self,Vector2(171,679),Vector2(875,679))
-	_label("Field controls",Vector2(171,720),25,FieldLedger.OXBLOOD,_pencil)
-	_label("WASD   Walk      Shift   Run      Space   Dodge",Vector2(173,760),25,FieldLedger.INK,_book_body)
-	_label("Stand still + click   Shoot       E   Inspect",Vector2(173,795),25,FieldLedger.INK,_book_body)
-	_label("1–5   Select      F   Use      G   Drop      Q   Throw",Vector2(235,830),25,FieldLedger.INK,_book_body)
-	_label("M   Map    ·    C   Atlas",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,_pencil)
+	_label("Field controls",Vector2(171,720),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	_label("WASD   Walk      Shift   Run      Space   Dodge",Vector2(173,760),25,FieldLedger.INK,FieldLedger.BODY)
+	_label("Stand still + click   Shoot       E   Inspect",Vector2(173,795),25,FieldLedger.INK,FieldLedger.BODY)
+	_label("1–5   Select      F   Use      G   Drop      Q   Throw",Vector2(251,830),25,FieldLedger.INK,FieldLedger.BODY)
+	_label("M   Map    ·    C   Atlas",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,FieldLedger.HAND)
 	FieldLedger.slip(self,Rect2(1019,153,731,784))
 	FieldLedger.tack(self,Vector2(1045,174))
 	FieldLedger.tack(self,Vector2(1724,175))
-	_label("Terrain note",Vector2(1063,222),25,FieldLedger.OXBLOOD,_pencil)
-	_label(REGIONS[region],Vector2(1060,280),46,FieldLedger.INK,_serif)
-	_paragraph(FIELD_NOTES[region],Vector2(1064,321),637,26,FieldLedger.INK,_book_body)
+	_label("Terrain note",Vector2(1063,222),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	_label(REGIONS[region],Vector2(1060,280),46,FieldLedger.INK,FieldLedger.HEADING)
+	_paragraph(FIELD_NOTES[region],Vector2(1064,321),637,26,FieldLedger.INK,FieldLedger.BODY)
 	_draw_catalogue()
 
 
 func _draw_catalogue() -> void:
 	FieldLedger.rule(self,Vector2(1064,396),Vector2(1710,396))
-	_label("Field catalogue",Vector2(1060,460),47,FieldLedger.INK,_serif)
-	_label("%d of 12" % catalogue.size(),Vector2(1567,456),26,FieldLedger.OXBLOOD,_pencil)
-	_label("Inspect the centre of a den, village or ruin.",Vector2(1063,500),24,FieldLedger.PENCIL,_book_body)
+	_label("Field catalogue",Vector2(1060,460),47,FieldLedger.INK,FieldLedger.HEADING)
+	_label("%d of 12" % catalogue.size(),Vector2(1567,456),26,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	_label("Inspect the centre of a den, village or ruin.",Vector2(1063,500),24,FieldLedger.PENCIL,FieldLedger.BODY)
 	var columns := [1334.0,1486.0,1638.0]
 	for category: int in 3:
 		var name_text: String = ["Den","Village","Ruin"][category]
-		var width := _pencil.get_string_size(name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
-		_label(name_text,Vector2(columns[category]-width/2.0,549),22,FieldLedger.PENCIL,_pencil)
+		var width := FieldLedger.HAND.get_string_size(name_text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+		_label(name_text,Vector2(columns[category]-width/2.0,549),22,FieldLedger.PENCIL,FieldLedger.HAND)
 	for district: int in range(1,REGIONS.size()):
 		var y := 591.0 + (district-1) * 45.0
 		FieldLedger.rule(self,Vector2(1063,y-28),Vector2(1708,y-28),Color("#8d704566"))
-		_label(REGIONS[district],Vector2(1064,y+2),25,FieldLedger.INK,_book_body)
+		_label(REGIONS[district],Vector2(1064,y+2),25,FieldLedger.INK,FieldLedger.BODY)
 		for category: int in 3:
 			var mark := Vector2(columns[category],y-6)
 			if catalogue.has(Vector2i(district,category)):
@@ -599,10 +590,10 @@ func _draw_catalogue() -> void:
 			else:
 				draw_line(mark-Vector2(8,0),mark+Vector2(8,0),FieldLedger.EDGE,1.6,true)
 	FieldLedger.rule(self,Vector2(1064,755),Vector2(1710,755))
-	_label("Survey rewards",Vector2(1064,794),24,FieldLedger.OXBLOOD,_pencil)
-	_label("3 records    Vampire Teeth at camp",Vector2(1065,831),23,FieldLedger.OXBLOOD if catalogue.size() >= 3 else FieldLedger.INK,_book_body)
-	_label("6 records    Sickle Cell at camp",Vector2(1065,862),23,FieldLedger.OXBLOOD if catalogue.size() >= 6 else FieldLedger.INK,_book_body)
-	_label("12 records   Full health on each new survey",Vector2(1065,893),23,FieldLedger.OXBLOOD if catalogue.size() >= 12 else FieldLedger.INK,_book_body)
+	_label("Survey rewards",Vector2(1064,794),24,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	_label("3 records    Vampire Teeth at camp",Vector2(1065,831),23,FieldLedger.OXBLOOD if catalogue.size() >= 3 else FieldLedger.INK,FieldLedger.BODY)
+	_label("6 records    Sickle Cell at camp",Vector2(1065,862),23,FieldLedger.OXBLOOD if catalogue.size() >= 6 else FieldLedger.INK,FieldLedger.BODY)
+	_label("12 records   Full health on each new survey",Vector2(1065,893),23,FieldLedger.OXBLOOD if catalogue.size() >= 12 else FieldLedger.INK,FieldLedger.BODY)
 
 
 func _draw_dialogue() -> void:
@@ -617,14 +608,14 @@ func _draw_dialogue() -> void:
 		draw_texture_rect_region(_portrait, frame, Rect2((original-Vector2.ONE*edge)*0.5,Vector2.ONE*edge))
 		FieldLedger.tack(self,frame.position+Vector2(13,11))
 		left = 452
-	_label(_speaker,Vector2(left,699),48,FieldLedger.INK,_serif)
+	_label(_speaker,Vector2(left,699),48,FieldLedger.INK,FieldLedger.HEADING)
 	FieldLedger.rule(self,Vector2(left,725),Vector2(1343,725))
 	var width := 1335.0-left
 	var font_size := 32
-	while font_size > 22 and _book_body.get_multiline_string_size(_lines,HORIZONTAL_ALIGNMENT_LEFT,width,font_size).y > 167:
+	while font_size > 22 and FieldLedger.BODY.get_multiline_string_size(_lines,HORIZONTAL_ALIGNMENT_LEFT,width,font_size).y > 167:
 		font_size -= 1
-	_paragraph(_lines,Vector2(left,770),width,font_size,FieldLedger.INK,_book_body)
-	_label("E or Enter",Vector2(1461,825),25,FieldLedger.PENCIL,_pencil)
+	_paragraph(_lines,Vector2(left,770),width,font_size,FieldLedger.INK,FieldLedger.BODY)
+	_label("E or Enter",Vector2(1461,825),25,FieldLedger.PENCIL,FieldLedger.HAND)
 	FieldLedger.tack(self,Vector2(1776,642))
 
 

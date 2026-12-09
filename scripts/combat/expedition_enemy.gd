@@ -453,7 +453,7 @@ func _draw() -> void:
 			bar_pos.y = -107.0 # Clear the crown and raised primaries.
 		if BOSS_NAMES.has(kind):
 			var title: String = BOSS_NAMES[kind]
-			var font := ThemeDB.fallback_font
+			var font := FieldLedger.HEADING
 			var label_width := ceilf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x) + 16
 			var plate := Rect2(-label_width * 0.5, bar_pos.y - 32, label_width, 28)
 			draw_rect(plate, Color("#29252a"))

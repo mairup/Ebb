@@ -4,6 +4,9 @@ extends RefCounted
 ## Physical pages, mountings and pencilled rules shared by the survey book and fold-out map.
 const BOOK := preload("res://assets/field_ledger.png")
 const PLATES := preload("res://assets/training_plates.png")
+const HEADING := preload("res://assets/fonts/Radley-Regular.ttf")
+const HAND := preload("res://assets/fonts/Radley-Italic.ttf")
+const BODY := preload("res://assets/fonts/Spectral-Medium.ttf")
 const BOOK_RECT := Rect2(55, 33, 1810, 1018)
 const INK := Color("#392f22")
 const PENCIL := Color("#554735")
@@ -28,7 +31,7 @@ static func slip(canvas: CanvasItem, area: Rect2, tone: Color = Color("#eedfc2")
 	canvas.draw_rect(area, tone)
 	var sheet := BOOK.get_size()
 	var sample := Rect2(sheet * Vector2(0.10, 0.11), sheet * Vector2(0.29, 0.52))
-	canvas.draw_texture_rect_region(BOOK, area, sample, Color(1.0, 0.98, 0.94, 0.18))
+	canvas.draw_texture_rect_region(BOOK, area, sample, Color(1.0, 0.98, 0.94, 0.52))
 	canvas.draw_rect(area, Color("#87674999"), false, 1.5)
 
 

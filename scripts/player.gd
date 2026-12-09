@@ -521,29 +521,28 @@ func use_selected() -> void:
 	var slot: int = inventory.selected_slot
 	var item: Item = inventory.inventory_array[slot]
 	if item == null:
-		notice.emit("This slot is empty")
+		notice.emit("This pocket is empty.")
 		return
 	var feedback: String = item.item_name
 	var blood_change := 0.0
 	match item.kind:
 		&"fresh_meat":
-			var recovered: float = minf(25.0, max_hp - hp)
 			blood_change = 25.0
-			feedback = "Fresh Meat  +%d HP" % ceili(recovered)
+			feedback = "The meat steadies you." if hp < max_hp else "You finish the ration."
 		&"salted_jerky":
 			jerky_left = 12.0
-			feedback = "Natural health drain paused"
+			feedback = "The bleeding eases for a while."
 		&"honeycomb":
 			honey_left = 6.0
-			feedback = "Honeycomb · 40 HP over 6s, slow footing"
+			feedback = "The honey takes hold. Walk slowly."
 		&"gold_star":
-			notice.emit("Gold Star · +20% enemy XP while carried")
+			notice.emit(item.description)
 			return
 		&"vampire_teeth":
 			teeth_left = 6.0
-			feedback = "Vampire Teeth · first hit returns 2 HP"
+			feedback = "Your next shots can draw blood back."
 		&"sickle_cell":
-			notice.emit("Sickle Cell · piercing blood, +20% bleed while carried")
+			notice.emit(item.description)
 			return
 		&"chalk":
 			set_chalk_mark(global_position)
@@ -551,12 +550,11 @@ func use_selected() -> void:
 			return
 		&"wild_berries":
 			if _food_rng.randi_range(0, 1) == 1:
-				var recovered: float = minf(50.0, max_hp - hp)
 				blood_change = 50.0
-				feedback = "Ripe berries  +%d HP" % ceili(recovered)
+				feedback = "Ripe berries. Your strength returns." if hp < max_hp else "The berries taste ripe."
 			else:
 				blood_change = -10.0
-				feedback = "Bitter berries  −10 HP"
+				feedback = "Bitter berries. You feel weaker."
 		&"soda_can":
 			soda_left = 6.0
 			feedback = "Blood shots are free for 6s"
@@ -621,8 +619,8 @@ func _extend_combat_effect() -> StringName:
 
 func get_status_text() -> String:
 	var active := PackedStringArray()
-	if inventory.is_carrying(&"blood_ring"):
-		active.append("Ring primed" if ring.streak == 2 else "Blood Ring %d/2" % ring.streak)
+	if inventory.is_carrying(&"blood_ring") and ring.streak > 0:
+		active.append("Ring primed" if ring.streak == 2 else "Ring warming")
 	if not fly_mode and _terrain.is_wading():
 		active.append("Wading")
 	if honey_left > 0.0:

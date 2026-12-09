@@ -283,7 +283,7 @@ func _mark(c: Control, cell: Vector2i, p: Vector2) -> void:
 	if leads.has(cell):
 		c.draw_circle(p, maxf(13, r + 1), FieldLedger.CREAM)
 		c.draw_arc(p, maxf(14, r + 3), 0.12, TAU - 0.13, 28, RED, 2, true)
-		c.draw_string(ThemeDB.fallback_font, p + Vector2(-5.3, 6), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, RED)
+		c.draw_string(FieldLedger.HAND, p + Vector2(-5.3, 6), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, RED)
 	if cell == current:
 		c.draw_circle(p, clampf(r * 0.45, 3.0, 6.0), RED, true, -1, true)
 	if pin == cell:

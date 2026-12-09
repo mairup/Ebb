@@ -296,7 +296,7 @@ func _physics_process(delta: float) -> void:
 			for n: int in _site.neighbors:
 				rumors[n] = true
 			player.grant_xp(12)
-			hud.notify("Surveyed " + _site.title + "   +12 XP")
+			hud.notify(_site.title + " added to the field book.")
 			if pin == _site.id:
 				pin = -1
 	if _last_hp - player.hp >= 4.0:
@@ -393,7 +393,7 @@ func _update_hud() -> void:
 			elif _at_rope:
 				prompt = "Lower yourself into the den"
 			elif _at_lab:
-				prompt = "Give 8 HP for 12 research XP" if not _donations.has(site.id) else ""
+				prompt = "Give 8 blood for 12 training marks" if not _donations.has(site.id) else ""
 			hud.prompt = "E   ·   " + prompt if not prompt.is_empty() else ""
 	hud.sheltered = atmosphere.under_roof
 
@@ -452,7 +452,7 @@ func interact() -> void:
 				player.hp -= 8.0
 				player.stamina = minf(player.stamina, player.stamina_max)
 				player.grant_xp(12)
-				hud.notify("Blood sample filed   +12 XP")
+				hud.notify("Blood sample entered in the field book.")
 	elif assignment.carrying and site.kind == &"refuge":
 		_finish(true)
 	elif _on_job_sheet() and assignment.job == SurveyAssignment.Job.RADIO and site.kind == &"relay":
@@ -529,7 +529,7 @@ func _space_changed() -> void:
 func _relic_recovered(depth: int) -> void:
 	player.grant_xp(12)
 	_record("%s · recovered the relic on floor %d." % [underground.mouth.title, depth])
-	hud.notify("Relic filed   +12 XP")
+	hud.notify("Specimen entered in the field book.")
 
 
 func _cave_guard_fell(_kind: StringName, _at: Vector2, by_player: bool) -> void:

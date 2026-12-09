@@ -177,7 +177,7 @@ func _sign(at: Vector2, title: String, branch: float, color: Color) -> void:
 
 
 func _label(words: String, at: Vector2, size: int, color: Color) -> void:
-	draw_string(ThemeDB.fallback_font, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	draw_string(FieldLedger.HAND, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
 func _chevron(at: Vector2, direction: Vector2, color: Color) -> void:

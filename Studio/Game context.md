@@ -7,6 +7,6 @@ On seed 2026, Reed Burrows hosts the Fen Matriarch and Reed Heron. Fault Hollow 
 
 In the field, blood appears as a brushstroke on the dressing. Breath appears as a row of stitches. The journal holds the exact values and training marks. The game bundles Radley for titles and italic notes and Spectral for reading text. The map, inventory, encounter labels and training cards use the same lettering.
 
-Surface materials mix the existing painted swatches at two scales. Dirt trails expose finer gravel. The stones in shallow water stay fixed under moving ripples. The corner mask follows the same terrain cells that determine crossings. The paired seed-2026 [terrain comparison](Playtest/Ground-comparison.png) shows the result at gameplay scale.
+Surface materials mix rotated, overlapping patches of the existing paintings. Worn paths expose quieter stretches of compacted ground. The river surface spans banks, shoals and channels. Dark blue hides the bed in deep water. Pale stones under blue-green water trace a wadeable shelf, and the light at the bank follows the shoreline. The movement sampler uses the same four terrain samples and curve as the renderer. The two sides of each district crossing share a gravel bar. [Matched river views](Playtest/River-crossings.png)
 
 Consult the repository README and FIELD-GUIDE for controls, progression and playtest commands. Use AGENTS.md for engine conventions and verification requirements. The Windows export preset targets ../Playtest/Backcountry/Ebb-Backcountry.exe.

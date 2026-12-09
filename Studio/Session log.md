@@ -58,3 +58,23 @@ On branch `playable-expedition`, the Windows game was exported from revision `c4
 Headless import and startup succeeded. All 16 test scripts passed, including the seed-2026 campaign in the README. It reached the arm at Ochre Spillway in 4,776 active seconds and completed all four commissions with zero kills. The offline source and Windows runs logged the same root certificate store diagnostic as the previous build. The release ran with OpenGL on an RTX 3070.
 
 For the next human playtest, sprint from Mara’s Camp and use the dressing to judge when to slow down. Open the journal to compare that estimate with the remaining breath.
+
+## 2026-12-10 · Water, banks and crossings
+
+The previous build made the east ford look like a brown track cut through a squared-off river. On the seed-2026 screenshot, the median ford color was RGB (75, 69, 54) and the dry bank was (89, 76, 64). The gravel offered little visual evidence that the player was standing in water.
+
+Three observations guided the changes.
+
+- Wube treats surface reflections, transparency and foam as distinct signals. In Ebb, moving light now spans a crossing while the submerged stones stay in place. The deep channel hides its bed. [Factorio’s animated water](https://www.factorio.com/blog/post/fff-323)
+- Adam Robinson-Yu describes the water in *A Short Hike* turning foamy where it meets the shore. Ebb uses a broken pale strand and a darker wet lip along that contact, so the bank is legible even in a still image. [Developer’s illustrated breakdown](https://threadreaderapp.com/thread/1113100182655262721.html)
+- Wube found that softening a shoreline could make a gap look passable while collision still stopped the player. Ebb’s movement sampler now follows the rendered contour. [Factorio’s tile-transition collision study](https://www.factorio.com/blog/post/fff-344)
+
+The Shoreline agent replaced separate wet tiles with one river surface. The Water agent set the depth colors, underwater visibility and ripples. Integration staggered and rotated the painted ground patches, reduced contrast on worn paths, and reshaped the gravel bar around each established district crossing. The Playtest agent compared the earlier Windows build against the revised one at matched camera positions. An independent code review found a seam where three materials met at the bank. The revised ground blending uses only the available dry area at that edge.
+
+The final Windows executable came from revision `12828f2` on `playable-expedition`. Its SHA-256 is `1fc207af87c0547165dc99ac0351b5e70fb0bad34ba853499e5cd68581876726`. The reviewer found a second edge case where a distant rock corner showed through a grass-to-gravel transition. The final blend passed all 11,664 shared-edge comparisons. In 14 frames from the executable, the playtest reviewer compared visible water and depth against the game's movement samples at four-pixel intervals. All differences fell in the sampling interval at the corresponding boundary. On seeds 2026 and 2307, walking across the gravel reached the other bank and walking into the dark channel stopped at deep water. [Matched river and volcanic terrain views](Playtest/River-crossings.png) · [River in motion](Playtest/River-in-motion.gif) · [Full gameplay view](Playtest/East-ford.png)
+
+The seed-2026 validation used Godot 4.7 with OpenGL on an RTX 3070 at 1280 × 720. Over 180 uncapped frames at each location, the 95th-percentile frame times were 4.91 ms at camp and 5.22 ms at the east ford. The geography test checked 192 crossings from both adjoining districts and sampled 8,118 blocked transects. It also checked that the gravel bends across the east ford and the old shelf stays wadeable. The offline source and native runs reported the same Windows certificate-store diagnostic as the previous build.
+
+Headless import and startup succeeded. All 17 gameplay test scripts passed on the shipping revision. The room-geography process exited before reporting a result during the parallel run. Its isolated rerun checked 200 seeds and 2,597 sites with zero failures. The full campaign recovered the arm at Ochre Spillway in 4,761 active seconds and completed all four commissions with zero kills.
+
+The remaining human playtest is to approach a new river without opening the atlas and point out a complete wading route before stepping into the water.

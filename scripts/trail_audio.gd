@@ -20,6 +20,7 @@ var _sounds: Dictionary[StringName, AudioStreamWAV] = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _beds: Array[AudioStreamPlayer] = []
 var _foot := AudioStreamPlayer.new()
+var _warning := AudioStreamPlayer.new()
 var _next_voice: int = 0
 var _region: int = 0
 var _step_index: int = 0
@@ -49,6 +50,11 @@ func _ready() -> void:
 		_beds.append(bed)
 	_foot.volume_db = -12.0
 	add_child(_foot)
+	# Two short reed notes above the footfalls leave time to react to the strike.
+	_warning.stream = _tone(0.24, PackedFloat32Array([622.25, 880.0]))
+	_warning.volume_db = -8.0
+	_warning.max_polyphony = 2
+	add_child(_warning)
 
 
 func follow(player: ExpeditionPlayer) -> void:
@@ -59,6 +65,9 @@ func follow(player: ExpeditionPlayer) -> void:
 
 func set_exploring(active: bool) -> void:
 	_exploring = active
+	if not active:
+		_warning.stop()
+		_foot.stop()
 
 
 func _change_region(region: int) -> void:
@@ -91,6 +100,10 @@ func _step() -> void:
 
 
 func cue(id: StringName) -> void:
+	if id == &"hostile_windup":
+		if _exploring:
+			_warning.play()
+		return
 	var voice := _voices[_next_voice]
 	_next_voice = (_next_voice + 1) % _voices.size()
 	voice.stream = _sounds[id]

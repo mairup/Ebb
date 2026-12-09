@@ -37,3 +37,7 @@ snapshots out of `agents/`; inspect the codebase directly for current game state
   grep the log for `SCRIPT ERROR` — Godot exits 0 even after runtime script errors.
   `--check-only --script <file>` parses one file in isolation without Autoloads, so use it only
   for self-contained scripts.
+
+## Session context
+
+Open the Obsidian vault in Studio/ and read Studio/Start here.md at the start of each session. Follow its handoff routine before finishing work.

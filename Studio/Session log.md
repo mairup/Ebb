@@ -1,0 +1,44 @@
+# Session log
+
+## 2026-12-09 · Studio setup
+Branch observed: playable-expedition. Existing baseline reported by integration review: d834237. The project already has a Windows playtest and a Godot export preset.
+
+The first review traced surface and underground encounter entry points. Implementation was paused to establish this vault. No new gameplay or Windows export has been verified in this session.
+
+Next action: check agent handoffs and Git status, establish the baseline playtest, then agree on encounter triggers and disjoint file ownership before integrating changes.
+Source review found that an unset compass pin can appear to point north and that opening instructions omit the M then C sequence for choosing a district. Verify both in play. The HUD owner requested an edit to scripts/field_readout.gd before the pause. Inspect its diff before resuming.
+Encounter behavior and telegraphs belong in scripts/combat/expedition_enemy.gd and enemy_art.gd. Terrain and river presentation belong in assets/terrain_ink.gdshader and flowing_water.gdshader.
+
+## 2026-12-09 · Premium expedition pass · Producer handoff
+
+Branch playable-expedition, HEAD d834237. Producer checks covered the vault, Git status and diff, audio assets, cue definitions and controller call sites. The working tree includes AGENTS.md, Studio/ and a HUD diff that enlarges blood digits and mission text and changes the fallback prompt to “M  Open map”. These are source observations. No new player-visible or audible outcome, test pass or Windows export was verified.
+
+**Assignments for integration**
+- Audio owner owns scripts/trail_audio.gd and assets/audio/. Five regional beds and five footstep samples exist. Keep follow, set_exploring and cue compatible. Make a hostile wind-up distinguishable from damage and footsteps during movement. The challenge cue already exists. Supply the cue ID, intended trigger, sample provenance for any new recordings, and a repeatable listening location.
+- Encounter owner owns expedition_enemy.gd and enemy_art.gd. Supply the boss and mob roster, surface/delve trigger, visible wind-up and cancel/reset behavior. Emit a single warning per committed wind-up. Keep the clue-only kiln route playable. Agree on the trigger with audio before wiring it.
+- Presentation owner owns the terrain and flowing-water shaders. Supply same-seed before/after views showing river edges, hazard silhouettes and enemy animation against the revised lighting.
+- UI owner owns field_readout.gd. Verify the unset pin, map-to-atlas M then C instructions and blood/mission readability through the opening journey. Design and UX reviewers independently return the player problem, relevant reference observation and evidence from that journey.
+- Senior integration engineer owns shared expedition.gd wiring and the Windows build. Collect each owner's changed paths, revision, reproduction steps and observed result here. Acknowledge receipt before merging shared wiring. Confirm the warning agrees with the visual wind-up, survives a second encounter and stays silent during dialogue. Listen across a biome border and on journal open/close in the Windows build.
+
+**Next action and release checks.** Integration establishes the seed-2026 baseline using the README campaign playtest, then repeats the route after integration, including a delve and a combat-free kiln resolution. Run the AGENTS.md headless import/startup checks and inspect logs for SCRIPT ERROR. Launch the Windows export and record build revision, route, listening result and outstanding defects. Godot was not found on the producer shell PATH. Runtime verification and owner acknowledgements are pending. Open decision for encounter and audio owners: which attack marks the first warning trigger?
+
+## 2026-12-09 · Backcountry Windows playtest
+
+The Windows x86-64 build uses Godot 4.7.stable.official.5b4e0cb0f and game revision `0b06b7a` on `playable-expedition`. The exe SHA-256 is `3f2d11a8ef7126278ded9ab4eb9bd91b07565769af5715ac9a3118d1fed3ec24`. The full local Windows ZIP includes the matching source, field guide and screenshots. The smaller ZIP lives in `playtest/`.
+
+| Owner | Player problem and change | Verification |
+| --- | --- | --- |
+| Encounter | Dens needed distinct threats with room to react. Reed Burrows introduces the Fen Matriarch’s split volley and long thrust. Fault Hollow introduces the Bellkeeper’s ring with a safe center. Their escorts join from closer range. | On seed 2026 both bosses streamed into their surface posts. Entering the ropes led to a Reed Heron and Shale Moth on the first floors. Tests checked sidesteps, ring damage, canceled wind-ups and saved guards. [Encounter captures](Playtest/Seed-2026-encounters.png) |
+| Audio | A two-note warning now starts when a hostile locks its attack. The notes are synthesized in `trail_audio.gd`. Opening the journal or talking stops the warning and footsteps. | The cave exchange test observed warning playback start with a surface wind-up, stop during Mara’s dialogue and start again in the cave. The Windows capture below records the actual mix. |
+| Presentation and UX | The pale pike line disappeared over snow and the unpinned compass pointed north at camp. Dark-backed lines reveal the thrust, directional ground texture and ford glints distinguish the crossings, and lifting a pin clears its needle. | Compared the same seed at camp, the east ford, molten ground and Whitepine Hold at 1280 × 720 on an RTX 3070. A sweep of 1,025 journal fold positions went from 21 invalid polygons to zero. [Before and after](Playtest/Seed-2026-comparison.png) |
+| Integration | The cover identifies the clue sources and the M then C controls. The objective now follows corroborated reports through arrival at the destination. Both spawn paths share the warning signal. | M, C, Right and Enter set the east crossing. The displayed distance fell from 94 paces at camp to three near the ford. Unpinning cleared the needle. The upgraded blood counter also fit 1000 / 1000. |
+
+Two reference observations informed the review. Nintendo’s map guide teaches the two actions for placing a pin and shows where it will appear. Ebb now gives the opening sequence on the cover and shows the bearing on returning to the field. Supergiant increased the time before and after Thanatos’s area attack. Ebb’s ring gives the player time to move inside or outside before release. [Nintendo map guide](https://www.nintendo.com/my/news/article/4lw0KPoChaf42SJdzRNc76) · [Supergiant patch notes](https://www.supergiantgames.com/blog/hades-big-bad-update-patch-notes/)
+
+The pre-integration seed-2026 campaign on `d834237` with the pending HUD and shader edits recovered the arm in 4,796 active seconds. The integrated campaign recovered it at Ochre Spillway in 4,776 active seconds. Both walks completed all four commissions with zero kills and a peak of five active surface guards. For the visual comparisons the reviewer repositioned the character between sites. The campaign test walked the routes and entered the delve through its rope.
+
+The final Windows executable ran on an RTX 3070 with OpenGL and WASAPI. From Mara’s Camp, the audio reviewer opened and closed the journal, spoke to Mara and walked across the grass-to-ice border to Whitepine Hold twice. A test observer in an isolated copy recorded the 48 kHz stereo master. At 15.62 and 35.60 seconds the warning sounded with the pikeman’s visible wind-up. The first thrust hit, and the player retreated. The mix included 41 footfalls, three biome transitions, silence in the journal and returning ambience on close. The final replay had no journal triangulation errors. The 5.5-second clip preserves the original gain, with the warning at 1.5 seconds. [Hear the approach, thrust and retreat](Playtest/Whitepine-Hold-warning.wav)
+
+The release check used headless import and startup, the seed-2026 campaign in the README and all 16 scripts in `tests/`. We also launched the standalone executable and a copy extracted from the full ZIP. Both ZIPs passed integrity checks and contained the same executable hash. The baseline and final Godot logs both reported a Windows root certificate store diagnostic. The playtest ran offline.
+
+The remaining playtest question is whether a first-time player can recognize the Bellkeeper’s safe center and react to the warning during overlapping footsteps. On seed 2026, try Fault Hollow after Reed Burrows and record the first attempted dodge.

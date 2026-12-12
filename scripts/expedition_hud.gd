@@ -4,6 +4,7 @@ extends Control
 signal action_requested
 signal pause_requested
 signal interaction_requested
+signal secondary_requested
 signal map_requested
 signal site_pinned(site_id: int)
 signal country_pinned(cell: Vector2i)
@@ -12,7 +13,7 @@ signal upgrades_requested
 signal continue_requested
 signal fresh_requested
 
-enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT, MAP, UPGRADE }
+enum Screen { TITLE, PLAY, PAUSE, DIALOGUE, VICTORY, DEFEAT, MAP, UPGRADE, TRAIN }
 const BASE := Vector2(1920, 1080)
 const ADVANCES := ["Blood reserve", "Stronger shot", "Quick hands", "Sure footing"]
 const GAINS := ["Holds 5 more blood", "5% more shot damage", "5% faster firing", "3% more speed"]
@@ -53,6 +54,7 @@ var visited_regions: int = 0
 var stones: int = 0
 var mission: String = "Find your lost arm"
 var prompt: String = ""
+var secondary_prompt := ""
 var field_sign: String = ""
 var sheltered: bool = false
 var status: String = ""
@@ -61,6 +63,12 @@ var kills: int = 0
 var seed_value: int = 0
 var damage_flash: float = 0.0
 var journal_notes := PackedStringArray()
+var gallery := GalleryChart.new()
+var train_route := ""
+var travel_notes := PackedStringArray()
+const MAIL_LINE := preload("res://assets/mail_line.png")
+const BOARD := Rect2(1470, 847, 310, 74)
+const STAY := Rect2(1470, 925, 310, 64)
 var _field := FieldReadout.new()
 var _message: String = ""
 var _message_time: float = 0.0
@@ -85,6 +93,7 @@ var _stamp_pick: int = -1
 var _stamp_rank: int = 0
 const FRESH_LINK := Rect2(242, 804, 519, 58)
 const JOURNAL_MAP := Rect2(574, 858, 290, 65)
+const JOURNAL_TRAINING := Rect2(572, 632, 305, 44)
 const BANK_POINT := Rect2(1438, 866, 280, 62)
 var _paper_grain: Texture2D
 
@@ -96,7 +105,7 @@ func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_paper_grain = _print_grain()
 	_notes.add_theme_font_override("normal_font", FieldLedger.BODY)
-	_notes.add_theme_font_size_override("normal_font_size", 28)
+	_notes.add_theme_font_size_override("normal_font_size", 26)
 	_notes.add_theme_color_override("default_color", FieldLedger.INK)
 	_notes.add_theme_constant_override("line_separation", 3)
 	_notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -152,17 +161,19 @@ func _layout() -> void:
 	var origin := (size - BASE * k) * 0.5 + Vector2.DOWN * _page_shift() * k
 	_chart.position = origin
 	_chart.scale = Vector2.ONE * k
-	_notes.position = origin + Vector2(173, 423) * k
+	_notes.position = origin + Vector2(173, 440) * k
 	_notes.scale = Vector2.ONE * k
-	_notes.size = Vector2(710, 151)
+	_notes.size = Vector2(710, 134)
 	var corner := Vector2(164, 715)
 	if screen == Screen.PAUSE:
 		corner = Vector2(170, 858)
 	elif screen == Screen.DIALOGUE:
-		corner = Vector2(1410, 852)
+		corner = Vector2(1404, 908)
 	_button.scale = Vector2.ONE * k
 	_button.position = origin + corner * k
 	_button.size = Vector2(426 if screen in [Screen.TITLE, Screen.VICTORY] else 322, 65)
+	if screen == Screen.DIALOGUE:
+		_button.size = Vector2(218, 59)
 
 
 func show_screen(next: Screen) -> void:
@@ -171,14 +182,15 @@ func show_screen(next: Screen) -> void:
 	screen = next
 	_notes.visible = screen == Screen.PAUSE
 	_button.visible = screen in [Screen.TITLE, Screen.PAUSE, Screen.DIALOGUE, Screen.VICTORY, Screen.DEFEAT]
-	_chart.visible = screen == Screen.MAP
+	_chart.visible = screen == Screen.MAP and gallery.mine == null
 	match screen:
 		Screen.TITLE: _button.text = "Resume expedition" if has_resume else "Set out"
 		Screen.PAUSE:
 			_button.text = "Close journal"
 			var entries := journal_notes.duplicate()
 			entries.reverse()
-			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "Notes from the field will collect here."
+			entries = travel_notes + entries
+			_notes.text = "\n\n".join(entries) if not entries.is_empty() else "Open the map with M. Pick a nearby trail with the arrow keys and press Enter to pin it."
 			_notes.get_v_scroll_bar().value = 0.0
 		Screen.DIALOGUE: _button.text = "Continue"
 		Screen.VICTORY: _button.text = "Accept next survey"
@@ -186,7 +198,10 @@ func show_screen(next: Screen) -> void:
 		Screen.MAP:
 			_chart.chapter = chapter
 			_chart.seed_value = seed_value
-			_chart.open_chart()
+			if gallery.mine == null:
+				_chart.open_chart()
+			else:
+				gallery.open()
 		Screen.UPGRADE:
 			_upgrade_focus = 0
 			_training_age = 0.0
@@ -235,7 +250,7 @@ func _fresh() -> void:
 		fresh_requested.emit()
 
 
-func talk(speaker: String, words: String) -> void:
+func talk(speaker: String, words: String, traveler: int = -1) -> void:
 	_speaker = speaker
 	_lines = words
 	var file := ""
@@ -248,6 +263,12 @@ func talk(speaker: String, words: String) -> void:
 		file = "radio"
 	var path := "res://assets/dispatch_%s.png" % file
 	_portrait = load(path) as Texture2D if not file.is_empty() and ResourceLoader.exists(path) else null
+	if traveler >= 0:
+		var portrait := AtlasTexture.new()
+		portrait.atlas = WaysideArt.SHEET
+		var frame: Rect2 = WaysideArt.FRAMES[traveler]
+		portrait.region = Rect2(frame.position, Vector2.ONE * frame.size.x)
+		_portrait = portrait
 	show_screen(Screen.DIALOGUE)
 
 
@@ -269,6 +290,21 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if key.echo:
+		return
+	if screen == Screen.TRAIN:
+		get_viewport().set_input_as_handled()
+		if key.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_primary()
+		elif key.keycode in [KEY_ESCAPE, KEY_R]:
+			pause_requested.emit()
+		return
+	if screen == Screen.MAP and gallery.mine != null:
+		get_viewport().set_input_as_handled()
+		match key.keycode:
+			KEY_M, KEY_ESCAPE: map_requested.emit()
+			KEY_ENTER, KEY_KP_ENTER: gallery.choose()
+			KEY_LEFT, KEY_UP: gallery.move(-1)
+			KEY_RIGHT, KEY_DOWN, KEY_TAB: gallery.move(1)
 		return
 	if screen == Screen.MAP:
 		get_viewport().set_input_as_handled()
@@ -296,7 +332,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		map_requested.emit()
 		return
-	if key.keycode == KEY_U and screen == Screen.PLAY and _points > 0:
+	if key.keycode == KEY_U and screen in [Screen.PLAY, Screen.PAUSE] and _points > 0:
 		get_viewport().set_input_as_handled()
 		upgrades_requested.emit()
 		return
@@ -321,7 +357,22 @@ func _mouse_event(event: InputEventMouse) -> void:
 	var click := event as InputEventMouseButton
 	var pressed := click != null and click.button_index == MOUSE_BUTTON_LEFT and click.pressed
 	match screen:
+		Screen.TRAIN:
+			if pressed:
+				get_viewport().set_input_as_handled()
+				if BOARD.has_point(at):
+					_primary()
+				elif STAY.has_point(at):
+					pause_requested.emit()
 		Screen.MAP:
+			if gallery.mine != null:
+				if pressed:
+					get_viewport().set_input_as_handled()
+					if GalleryChart.CLOSE.has_point(at):
+						map_requested.emit()
+					else:
+						gallery.click(at)
+				return
 			if event is InputEventMouseMotion:
 				_chart.hover_at(at)
 			elif pressed:
@@ -346,16 +397,22 @@ func _mouse_event(event: InputEventMouse) -> void:
 			if pressed and JOURNAL_MAP.has_point(at):
 				get_viewport().set_input_as_handled()
 				map_requested.emit()
-		Screen.PLAY:
-			if pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.MAP_TAG, "M", "Map", 22).has_point(at):
-				get_viewport().set_input_as_handled()
-				map_requested.emit()
-			elif pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.JOURNAL_TAG, "J", "Journal", 22).has_point(at):
-				get_viewport().set_input_as_handled()
-				pause_requested.emit()
-			elif pressed and _points > 0 and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.TRAINING_TAG, "U", "Choose training", 24).has_point(at):
+			elif pressed and _points > 0 and JOURNAL_TRAINING.has_point(at):
 				get_viewport().set_input_as_handled()
 				upgrades_requested.emit()
+		Screen.PLAY:
+			if pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.MAP_TAG, "M", "Map", FieldReadout.TAG_SIZE).has_point(at):
+				get_viewport().set_input_as_handled()
+				map_requested.emit()
+			elif pressed and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.JOURNAL_TAG, "J", "Journal", FieldReadout.TAG_SIZE).has_point(at):
+				get_viewport().set_input_as_handled()
+				pause_requested.emit()
+			elif pressed and _points > 0 and FieldReadout.tag_rect(FieldLedger.BODY, FieldReadout.TRAINING_TAG, "U", FieldReadout.training_label(_points), FieldReadout.TAG_SIZE).has_point(at):
+				get_viewport().set_input_as_handled()
+				upgrades_requested.emit()
+			elif pressed and not secondary_prompt.is_empty() and _field.secondary_rect.has_point(at):
+				get_viewport().set_input_as_handled()
+				secondary_requested.emit()
 			elif pressed and not prompt.is_empty() and _field.prompt_rect.has_point(at):
 				get_viewport().set_input_as_handled()
 				interaction_requested.emit()
@@ -371,8 +428,8 @@ func _process(delta: float) -> void:
 		_layout()
 	_stamp_age = minf(2.0, _stamp_age + delta)
 	if screen == Screen.PLAY:
-		var course := _chart.guidance_vector()
-		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), course, field_sign, prompt)
+		var course := gallery.guidance() if gallery.mine != null else _chart.guidance_vector()
+		_field.advance(delta, hp / maxf(max_hp, 1.0), _stamina / maxf(_stamina_max, 1.0), course, field_sign, prompt, REGIONS[region], mission)
 		_message_time = maxf(0, _message_time - delta)
 		damage_flash = maxf(0, damage_flash - delta * 2.8)
 	elif screen == Screen.UPGRADE:
@@ -388,7 +445,10 @@ func _draw() -> void:
 		Screen.PLAY: _draw_play()
 		Screen.PAUSE: _draw_journal()
 		Screen.DIALOGUE: _draw_dialogue()
-		Screen.MAP: pass # The chart child draws its own sheet at this scale.
+		Screen.TRAIN: _draw_train()
+		Screen.MAP:
+			if gallery.mine != null:
+				gallery.paint(self)
 		Screen.UPGRADE: _draw_upgrades()
 		_: _draw_cover()
 	if screen in [Screen.TITLE, Screen.PAUSE, Screen.VICTORY, Screen.DEFEAT, Screen.UPGRADE]:
@@ -413,12 +473,12 @@ func _menu_transform(at: Vector2 = Vector2.ZERO, rotation_rad: float = 0.0, zoom
 func _draw_cover() -> void:
 	FieldLedger.book(self)
 	var title := "Ebb"
-	var caption := "Field Survey"
-	var message := "Pack food at camp. Relays and refuges hold clues to your arm. M opens the map, then C the atlas. Pin a district to find a crossing."
+	var caption := "Backcountry"
+	var message := "Mara stopped the bleeding. Your arm is still out there. Pack food from the chest on your right and see who’s on the trail."
 	var flourish := "Mara’s camp   ·   Survey %d" % chapter
 	var heading_size := 193
 	if has_resume:
-		message = "Your last survey is still open. Your supplies, training and field notes are packed for the return."
+		message = "Your field book is open where you left it. Check your notes with J or pick a nearby trail with M."
 		flourish = "Saved expedition   ·   Survey %d" % chapter
 	match screen:
 		Screen.VICTORY:
@@ -445,7 +505,7 @@ func _draw_cover() -> void:
 		_label("Field progress saves as you travel.", Vector2(245, 852), 26, FieldLedger.PENCIL, FieldLedger.HAND)
 	FieldLedger.rule(self, Vector2(244,891), Vector2(839,891))
 	if screen == Screen.TITLE:
-		_label("WASD  walk     E  inspect     M  map     J  journal", Vector2(245,942), 25, FieldLedger.INK, FieldLedger.BODY)
+		_label("WASD  Walk     E  Inspect     M  Map, then C  Atlas", Vector2(245,942), 24, FieldLedger.INK, FieldLedger.BODY)
 	else:
 		_label(_stats(), Vector2(245,934), 25, FieldLedger.PENCIL, FieldLedger.BODY)
 		if screen == Screen.VICTORY:
@@ -455,8 +515,9 @@ func _draw_cover() -> void:
 func _draw_play() -> void:
 	_field.condition(self, FieldLedger.HEADING, FieldLedger.BODY, damage_flash)
 	var sheet := _chart.CountryIndex.address(_chart.country.current) if _chart.country.available else ""
-	_field.course(self, FieldLedger.HEADING, FieldLedger.BODY, REGIONS[region], chapter, mission, _chart.pin_bearing(), sheet)
-	_field.field_notes(self, FieldLedger.HEADING, FieldLedger.BODY, status, _points, _message, _message_time, sheltered)
+	var bearing := gallery.bearing() if gallery.mine != null else _chart.pin_bearing()
+	_field.course(self, FieldLedger.HEADING, FieldLedger.BODY, REGIONS[region], chapter, mission, bearing, sheet)
+	_field.field_notes(self, FieldLedger.HEADING, FieldLedger.BODY, status, _points, _message, _message_time, sheltered, secondary_prompt)
 	if damage_flash > 0.0:
 		_wash(Rect2(0, 0, 315, BASE.y), Color(0.48, 0.12, 0.06, damage_flash * 0.36), Color.TRANSPARENT)
 		_wash(Rect2(BASE.x - 315, 0, 315, BASE.y), Color.TRANSPARENT, Color(0.48, 0.12, 0.06, damage_flash * 0.36))
@@ -518,10 +579,11 @@ func _draw_training_stamp() -> void:
 	var land := clampf(_stamp_age / 0.19, 0, 1)
 	var fade := clampf((1.15 - _stamp_age) / 0.21, 0, 1)
 	var bounce := sin(land * PI) * (1.0 - land)
-	var center := Vector2(960, 203)
+	var center := Vector2(960, 242)
 	if screen == Screen.UPGRADE:
 		center = _card_rect(_stamp_pick).get_center()
-	_menu_transform(center + Vector2.UP * (45.0 * (1.0 - land)), deg_to_rad(-4.5-6.0*(1.0-land)), 1.0 + (1.0 - land)*0.45 - 0.08*bounce)
+	var stamp_scale := 0.78 if screen == Screen.PLAY else 1.0
+	_menu_transform(center + Vector2.UP * (45.0 * (1.0 - land)), deg_to_rad(-4.5-6.0*(1.0-land)), stamp_scale * (1.0 + (1.0 - land)*0.45 - 0.08*bounce))
 	var card := Rect2(-213,-63,426,126)
 	draw_rect(Rect2(card.position+Vector2(4,5),card.size), Color(0.13,0.12,0.08,0.33*fade))
 	draw_rect(card, Color(FieldLedger.CREAM,fade))
@@ -541,24 +603,33 @@ func _stone_record() -> String:
 
 func _draw_journal() -> void:
 	FieldLedger.book(self)
-	_label("Survey %d · Mara’s expedition ledger" % chapter,Vector2(171,157),28,FieldLedger.OXBLOOD,FieldLedger.HAND)
-	_label("Field journal",Vector2(164,246),75,FieldLedger.INK,FieldLedger.HEADING)
-	FieldLedger.rule(self,Vector2(170,268),Vector2(875,268))
-	_label("Our commission",Vector2(172,318),25,FieldLedger.PENCIL,FieldLedger.HAND)
-	_label(mission,Vector2(170,363),34,FieldLedger.INK,FieldLedger.HEADING)
-	_label("Observations",Vector2(172,406),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
+	var sheet := _chart.CountryIndex.address(_chart.country.current) if _chart.country.available else "Field notes"
+	_label("Survey %d   ·   %s" % [chapter, sheet], Vector2(171, 137), 26, FieldLedger.OXBLOOD, FieldLedger.HAND)
+	_label("Field journal", Vector2(164, 208), 65, FieldLedger.INK, FieldLedger.HEADING)
+	FieldLedger.rule(self, Vector2(170, 226), Vector2(875, 226))
+	_label(mission, Vector2(170, 273), 34, FieldLedger.INK, FieldLedger.HEADING)
+	if _chart.country.arm_search:
+		var route := "Help a traveler or collect a cave specimen for a mail train ticket.\nCheck the relay and refuge reports to confirm the district.\nPress R at camp or a relay to ride toward your arm."
+		_paragraph(route, Vector2(172, 308), 700, 23, FieldLedger.INK, FieldLedger.BODY)
+	else:
+		_paragraph("Open M, then C for the atlas. Pin a district you’ve visited.\nPress R at camp or a relay to ride back for one ticket.", Vector2(172, 310), 700, 24, FieldLedger.INK, FieldLedger.BODY)
+	_label("Observations",Vector2(172,425),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
 	if _notes.get_v_scroll_bar().visible:
-		_label("↑ ↓  Turn notes",Vector2(711,404),20,FieldLedger.PENCIL,FieldLedger.BODY)
+		_label("↑ ↓  Turn notes",Vector2(711,425),20,FieldLedger.PENCIL,FieldLedger.BODY)
 	FieldLedger.rule(self, Vector2(171,583), Vector2(875,583))
 	_label("Blood   %d of %d" % [ceili(hp), roundi(max_hp)], Vector2(172,622), 26, FieldLedger.OXBLOOD, FieldLedger.HAND)
 	_label("Breath   %d of %d" % [roundi(_stamina), roundi(_stamina_max)], Vector2(526,622), 26, FieldLedger.INK, FieldLedger.HAND)
-	_label("Field training   ·   Level %d   ·   %d of %d marks" % [_level, _xp, _xp_needed], Vector2(172,657), 24, FieldLedger.PENCIL, FieldLedger.BODY)
+	_label("Level %d   ·   %d of %d marks" % [_level, _xp, _xp_needed], Vector2(172, 661), 24, FieldLedger.PENCIL, FieldLedger.BODY)
+	var training := "U   Skills at next level"
+	if _points > 0:
+		training = "U   Skills  ·  %d point%s" % [_points, "s" if _points != 1 else ""]
+	draw_string(FieldLedger.HAND, JOURNAL_TRAINING.position + Vector2(0, 29), training, HORIZONTAL_ALIGNMENT_RIGHT, JOURNAL_TRAINING.size.x, 24, FieldLedger.OXBLOOD if _points > 0 else FieldLedger.PENCIL)
 	FieldLedger.rule(self,Vector2(171,679),Vector2(875,679))
 	_label("Field controls",Vector2(171,720),25,FieldLedger.OXBLOOD,FieldLedger.HAND)
 	_label("WASD   Walk      Shift   Run      Space   Dodge",Vector2(173,760),25,FieldLedger.INK,FieldLedger.BODY)
 	_label("Stand still + click   Shoot       E   Inspect",Vector2(173,795),25,FieldLedger.INK,FieldLedger.BODY)
 	_label("1–5   Select      F   Use      G   Drop      Q   Throw",Vector2(251,830),25,FieldLedger.INK,FieldLedger.BODY)
-	_label("M   Map    ·    C   Atlas",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,FieldLedger.HAND)
+	_label("M   Map, then C   Atlas",JOURNAL_MAP.position+Vector2(14,42),26,FieldLedger.INK,FieldLedger.HAND)
 	FieldLedger.slip(self,Rect2(1019,153,731,784))
 	FieldLedger.tack(self,Vector2(1045,174))
 	FieldLedger.tack(self,Vector2(1724,175))
@@ -596,27 +667,42 @@ func _draw_catalogue() -> void:
 	_label("12 records   Full health on each new survey",Vector2(1065,893),23,FieldLedger.OXBLOOD if catalogue.size() >= 12 else FieldLedger.INK,FieldLedger.BODY)
 
 
+func _draw_train() -> void:
+	draw_rect(Rect2(-100,-100,2120,1280), Color("#181e1c"))
+	draw_texture_rect(MAIL_LINE, Rect2(Vector2.ZERO, BASE), false)
+	draw_rect(Rect2(0, 768, BASE.x, 312), Color("#101c1be0"))
+	_label("The mountain mail", Vector2(135, 870), 68, FieldLedger.CREAM, FieldLedger.HEADING)
+	_label(train_route, Vector2(139, 932), 35, Color("#f7cd8b"), FieldLedger.BODY)
+	_label("One ticket takes you to the next stop on the kiln route." if chapter == 1 else "Return to a familiar camp for one ticket.", Vector2(139, 990), 30, FieldLedger.CREAM, FieldLedger.HAND)
+	FieldLedger.slip(self, BOARD)
+	draw_string(FieldLedger.BODY, BOARD.position + Vector2(0, 48), "Enter   Board", HORIZONTAL_ALIGNMENT_CENTER, BOARD.size.x, 32, FieldLedger.INK)
+	draw_string(FieldLedger.HAND, STAY.position + Vector2(0, 45), "Esc   Stay here", HORIZONTAL_ALIGNMENT_CENTER, STAY.size.x, 28, FieldLedger.CREAM)
+
+
 func _draw_dialogue() -> void:
-	draw_rect(Rect2(Vector2.ZERO,BASE), Color("#1e241d66"))
-	FieldLedger.slip(self,Rect2(110,612,1700,344),Color("#edddbe"))
-	var left := 171.0
-	if _portrait != null:
-		var frame := Rect2(149,650,254,254)
-		draw_rect(frame.grow(6),FieldLedger.PENCIL)
-		var original := _portrait.get_size()
-		var edge := minf(original.x,original.y)
-		draw_texture_rect_region(_portrait, frame, Rect2((original-Vector2.ONE*edge)*0.5,Vector2.ONE*edge))
-		FieldLedger.tack(self,frame.position+Vector2(13,11))
-		left = 452
-	_label(_speaker,Vector2(left,699),48,FieldLedger.INK,FieldLedger.HEADING)
-	FieldLedger.rule(self,Vector2(left,725),Vector2(1343,725))
-	var width := 1335.0-left
-	var font_size := 32
-	while font_size > 22 and FieldLedger.BODY.get_multiline_string_size(_lines,HORIZONTAL_ALIGNMENT_LEFT,width,font_size).y > 167:
+	draw_rect(Rect2(Vector2.ZERO, BASE), Color("#1e241d38"))
+	# Keep short encounters low in the frame. Longer reports extend upward,
+	# leaving the dismiss controls in the same place for every speaker.
+	var left := 516.0 if _portrait != null else 304.0
+	var width := 1616.0 - left
+	var font_size := 27
+	while font_size > 22 and FieldLedger.BODY.get_multiline_string_size(_lines, HORIZONTAL_ALIGNMENT_LEFT, width, font_size).y > 245:
 		font_size -= 1
-	_paragraph(_lines,Vector2(left,770),width,font_size,FieldLedger.INK,FieldLedger.BODY)
-	_label("E or Enter",Vector2(1461,825),25,FieldLedger.PENCIL,FieldLedger.HAND)
-	FieldLedger.tack(self,Vector2(1776,642))
+	var height := FieldLedger.BODY.get_multiline_string_size(_lines, HORIZONTAL_ALIGNMENT_LEFT, width, font_size).y
+	var top := 817.0 - maxf(height, 68 if _portrait != null else 0)
+	FieldLedger.slip(self, Rect2(266, top, 1388, 990 - top), Color("#edddbe"))
+	if _portrait != null:
+		var frame := Rect2(302, top + 34, 178, 178)
+		draw_rect(frame.grow(5), FieldLedger.PENCIL)
+		var original := _portrait.get_size()
+		var edge := minf(original.x, original.y)
+		draw_texture_rect_region(_portrait, frame, Rect2((original - Vector2.ONE * edge) * 0.5, Vector2.ONE * edge))
+		FieldLedger.tack(self, frame.position + Vector2(10, 10))
+	_label(_speaker, Vector2(left, top + 55), 41, FieldLedger.INK, FieldLedger.HEADING)
+	FieldLedger.rule(self, Vector2(left, top + 68), Vector2(1616, top + 68))
+	_paragraph(_lines, Vector2(left, top + 104), width, font_size, FieldLedger.INK, FieldLedger.BODY)
+	_label("E or Enter", Vector2(1268, 946), 24, FieldLedger.PENCIL, FieldLedger.HAND)
+	FieldLedger.tack(self, Vector2(1626, top + 24))
 
 
 func _stats() -> String:

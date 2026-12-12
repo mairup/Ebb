@@ -33,6 +33,8 @@ func _ready() -> void:
 	_sounds[&"hurt"] = _tone(0.27, PackedFloat32Array([123.0, 48.0]), true)
 	_sounds[&"supply"] = _tone(0.19, PackedFloat32Array([221.0, 331.0]))
 	_sounds[&"stone"] = _tone(1.15, PackedFloat32Array([196.0, 293.66, 349.23]))
+	# The ferryman's two short bells and one long, with a low rail chime underneath.
+	_sounds[&"arrival"] = _mail_bells()
 	_sounds[&"challenge"] = _tone(0.88, PackedFloat32Array([130.81, 123.47, 73.42]))
 	_sounds[&"win"] = _tone(1.55, PackedFloat32Array([196.0, 233.08, 293.66, 392.0]))
 	_sounds[&"loss"] = _tone(1.15, PackedFloat32Array([196.0, 185.0, 110.0]))
@@ -109,6 +111,26 @@ func cue(id: StringName) -> void:
 	voice.stream = _sounds[id]
 	voice.volume_db = -11.0 if id == &"shot" else -9.0
 	voice.play()
+
+
+func _mail_bells() -> AudioStreamWAV:
+	const RATE := 22050
+	var samples := PackedByteArray()
+	samples.resize(RATE * 4)
+	for index: int in RATE * 2:
+		var t := float(index) / RATE
+		var onset := 0.66 if t >= 0.66 else (0.25 if t >= 0.25 else 0.0)
+		var age := t - onset
+		var phase := TAU * age * (392.0 if onset > 0.5 else 523.25)
+		var envelope := minf(1.0, age * 160) * exp(-age * (4.4 if onset > 0.5 else 16.0))
+		var bell := sin(phase) + 0.30 * sin(phase * 2.013) + 0.13 * sin(phase * 4.77)
+		var rail := sin(TAU * t * 98.0) * sin(t * PI * 0.5) * 0.14
+		samples.encode_s16(index * 2, roundi((bell * envelope + rail) * 15200))
+	var wave := AudioStreamWAV.new()
+	wave.format = AudioStreamWAV.FORMAT_16_BITS
+	wave.mix_rate = RATE
+	wave.data = samples
+	return wave
 
 
 func _tone(seconds: float, notes: PackedFloat32Array, slide: bool = false) -> AudioStreamWAV:

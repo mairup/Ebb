@@ -5,7 +5,10 @@ signal rock_landed(at: Vector2, footprint: Vector2, damage: float)
 
 ## Pools of lamplight sit in the world. The weather pass sits under the field HUD.
 const WEATHER_SHADER := preload("res://assets/trail_weather.gdshader")
-const AMBIENT := [Color("#c1c9c0"), Color("#9cb7a9"), Color("#b7c8d3"), Color("#b9b6b0"), Color("#c5afa6")]
+const AMBIENT := [Color("#cbd3ca"), Color("#a9c8b9"), Color("#b8cbdc"), Color("#c8c0b7"), Color("#c5afa6")]
+# Grasslands carry loose leaves and seed fluff. In the fen, fireflies take over.
+# The last channel fades out all outdoor light shafts below ground.
+const AIR := [Vector3(1, 0, 1), Vector3(0, 1, 0.55), Vector3(0, 0, 0.7), Vector3(0.22, 0, 0.85), Vector3.ZERO]
 const WEATHER := [Vector3.ZERO, Vector3.RIGHT, Vector3.UP, Vector3.ZERO, Vector3.BACK]
 const FOG_PERIOD: float = 23.0 # Long enough for a clear crossing between dense banks.
 const KILN_PREVIEW_MARGIN := 256.0 # About one second at a run before entering the room.
@@ -24,6 +27,7 @@ var _kiln: EncounterRoom
 var _material := ShaderMaterial.new()
 var _lamp_texture := GradientTexture2D.new()
 var _weather: Vector3 = Vector3.ZERO
+var _air := Vector3.ZERO
 var _player: ExpeditionPlayer
 var _camera: Camera2D
 var _time: float = 0.0
@@ -93,6 +97,7 @@ func set_underground(value: bool) -> void:
 	_camera.offset = Vector2.ZERO
 	if value:
 		_weather = Vector3.ZERO
+		_air = Vector3.ZERO
 		_rain = 0.0
 
 
@@ -119,6 +124,9 @@ func _process(delta: float) -> void:
 	_rain = lerpf(_rain, rain_target * (0.14 if under_roof else 1.0), ease)
 	if region == 1:
 		_swamp_time = fmod(_swamp_time + delta, FOG_PERIOD)
+	var air_target: Vector3 = Vector3.ZERO if under_roof or _underground else AIR[region]
+	_air = _air.lerp(air_target, ease)
+	_material.set_shader_parameter("air", _air * (1.0 - 0.85 * _rain))
 	_material.set_shader_parameter("weather", _weather)
 	_material.set_shader_parameter("fog_density", fog_density())
 	_material.set_shader_parameter("rain", _rain)

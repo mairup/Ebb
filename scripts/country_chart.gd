@@ -4,6 +4,11 @@ extends RefCounted
 ## The index only knows sheets walked, directions at hand, and leads in the notebook.
 const FRAME := Rect2(112, 203, 1112, 649)
 const PLOT := Rect2(167, 274, 1002, 523)
+# The two sheets share four selectable lines above the compass action.
+const CHOICES := Rect2(1295, 477, 468, 216)
+const ROWS := 4
+const SELECTED_INK := Color("#8e3223")
+const PAPER := Color("#f5e9c9")
 const RED := FieldLedger.OXBLOOD
 const INK := FieldLedger.INK
 const PENCIL := FieldLedger.PENCIL
@@ -23,6 +28,8 @@ var _spacing := 100.0
 var _entries: Array[Vector2i] = []
 var _tiles: Dictionary[Vector2i, ImageTexture] = {}
 var _tile_seed: int
+var _passes: Dictionary[Vector2i, float] = {}
+var _choices: Array[Vector2i] = []
 const WASH := [Color("#acb397"), Color("#92aba0"), Color("#b7c5c6"), Color("#bbad94"), Color("#ba9784")]
 
 
@@ -73,6 +80,36 @@ func fit() -> void:
 	bounds = bounds.grow(2.2 if near else 0.9)
 	_center = bounds.get_center()
 	_spacing = minf(PLOT.size.x / bounds.size.x, PLOT.size.y / bounds.size.y)
+	_choices.clear()
+	for report: Vector2i in leads:
+		if report != current and PLOT.has_point(project(report)) and not _choices.has(report):
+			_choices.append(report)
+	for direction: Vector2i in DIRECTIONS:
+		var cell := current + direction
+		if not _choices.has(cell):
+			_choices.append(cell)
+	_choices.resize(ROWS)
+
+
+## Read the two actual passes on each border. A distant report can use
+## either axis, just as the field compass chooses the nearer useful crossing.
+func measure_crossings(atlas: SurveyAtlas, player_at: Vector2) -> void:
+	_passes.clear()
+	for dir: Vector2i in DIRECTIONS:
+		for alternate: int in 2:
+			var road := atlas.port_route(dir, alternate)
+			if not road.is_empty():
+				var distance := player_at.distance_to(road[-1])
+				_passes[dir] = minf(distance, _passes.get(dir, INF))
+
+
+func _next_border(cell: Vector2i) -> Vector2i:
+	var step := cell - current
+	var best := Vector2i.ZERO
+	for direction: Vector2i in DIRECTIONS:
+		if Vector2(step).dot(Vector2(direction)) > 0 and _passes.get(direction, INF) < _passes.get(best, INF):
+			best = direction
+	return best
 
 
 func project(cell: Vector2i) -> Vector2:
@@ -87,10 +124,13 @@ func toggle_zoom() -> void:
 
 
 func hit(at: Vector2) -> Variant:
+	if CHOICES.has_point(at) and not _choices.is_empty():
+		var row := floori((at.y - CHOICES.position.y) * ROWS / CHOICES.size.y)
+		return _choices[row]
 	if not PLOT.has_point(at):
 		return null
 	var nearest := Vector2i((_center + (at - PLOT.get_center()) / _spacing).round())
-	if _entries.has(nearest) and project(nearest).distance_to(at) <= clampf(_spacing * 0.46, 9.0, 40.0):
+	if _entries.has(nearest) and PLOT.has_point(project(nearest)) and project(nearest).distance_to(at) <= clampf(_spacing * 0.49, 9.0, 56.0):
 		return nearest
 	return null
 
@@ -161,7 +201,7 @@ func paint(c: Control, heading: Font, body: Font, pencil: Font, grain: Texture2D
 		cell_y += tick_step
 	c.draw_rect(FRAME, PENCIL, false, 2.0)
 	_rose(c, Vector2(151, 244))
-	_words(c, pencil, Vector2(187, 252), "North    /    Expedition sheets", 24, PENCIL)
+	_words(c, pencil, Vector2(187, 248), "North", 23, INK)
 	_words(c, pencil, Vector2(143, 834), "%d sheet%s per grid square" % [stride, "" if stride == 1 else "s"], 21, PENCIL)
 	if _spacing >= 22.0:
 		for cell: Vector2i in visited:
@@ -169,8 +209,15 @@ func paint(c: Control, heading: Font, body: Font, pencil: Font, grain: Texture2D
 			if PLOT.encloses(paper):
 				c.draw_texture_rect(_plate(cell), paper, false)
 				c.draw_rect(paper, PENCIL, false, 1)
-	if pin is Vector2i and pin != current and PLOT.has_point(project(pin)) and PLOT.has_point(project(current)):
-		c.draw_dashed_line(project(current), project(pin), Color("#934731aa"), 2, 8, true, true)
+	if _spacing >= 82.0:
+		for dir: Vector2i in DIRECTIONS:
+			var a := project(current) + Vector2(dir) * _spacing * 0.46
+			var b := project(current + dir)
+			if PLOT.has_point(b):
+				c.draw_dashed_line(a, b, Color("#554735a6"), 2.4, 7, true, true)
+	var target: Vector2i = selected if selected != current else (pin if pin is Vector2i else current)
+	if target != current and PLOT.has_point(project(target)):
+		c.draw_dashed_line(project(current), project(target), SELECTED_INK, 3.5, 10, true, true)
 	for cell: Vector2i in _entries:
 		var p := project(cell)
 		if PLOT.has_point(p):
@@ -178,10 +225,10 @@ func paint(c: Control, heading: Font, body: Font, pencil: Font, grain: Texture2D
 	if _spacing >= 82.0:
 		for i: int in DIRECTIONS.size():
 			var cell: Vector2i = current + DIRECTIONS[i]
-			if cell != selected and not visited.has(cell):
-				var point := project(cell) + Vector2(0, 27)
+			if not visited.has(cell) and not leads.has(cell):
+				var point := project(cell) + Vector2(0, 39)
 				if PLOT.has_point(point):
-					c.draw_string(pencil, point - Vector2(45, 0), ["North", "East", "South", "West"][i], HORIZONTAL_ALIGNMENT_CENTER, 90, 19, PENCIL)
+					c.draw_string(body, point - Vector2(45, 0), ["North", "East", "South", "West"][i], HORIZONTAL_ALIGNMENT_CENTER, 90, 22, INK)
 	if _spacing < 36.0:
 		var underfoot := project(current)
 		if PLOT.has_point(underfoot):
@@ -200,42 +247,85 @@ func paint(c: Control, heading: Font, body: Font, pencil: Font, grain: Texture2D
 	if PLOT.has_point(focus):
 		c.draw_arc(focus, 22, -1.32, 1.15, 20, RED, 2.2, true)
 		c.draw_arc(focus, 22, 1.82, 4.13, 20, RED, 2.2, true)
-		var a := focus + Vector2(28, -10)
-		var note := address(selected)
-		_map_label(c, body, a, note)
-	var k := Vector2(120, 898)
-	_words(c, body, k, "●   Current sheet       □   Travelled       ?   Report       +   Across a border", 24, INK)
-	_words(c, pencil, Vector2(1295, 245), "Backcountry index", 29, RED)
-	_words(c, heading, Vector2(1295, 306), address(selected), 42, INK)
-	FieldLedger.rule(c, Vector2(1295, 332), Vector2(1774, 332))
-	var title := "Unsurveyed border"
-	var desc := "Choose this bearing to explore. The compass points to a pass or ford. Follow the bank if the channel is deep."
-	if selected == Vector2i.ZERO:
-		title = "Mara’s camp"
-		desc = "Pack food from the camp locker. Mark a + across any border, then follow your compass to a ford."
-	elif leads.has(selected):
-		title = "Witness lead" if arm_search else "Commission sheet"
-		desc = "A witness marked this sheet in pencil. Search its ruins to test the report. Other sheets are still open to you." if arm_search else "Mara logged the new commission on this sheet. Cross into the district and open the local map for your field notes."
+		if _spacing < 82.0:
+			var note := address(selected)
+			var width := body.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+			var label_x := 29.0 if focus.x + width + 40 < PLOT.end.x else -width - 29.0
+			_map_label(c, body, focus + Vector2(label_x, -10), note)
+	_words(c, body, Vector2(120, 898), "●   You       □   Travelled       ?   Report       +   New district", 24, INK)
+	_draw_detail(c, heading, body, pencil)
+
+
+func _draw_detail(c: Control, heading: Font, body: Font, pencil: Font) -> void:
+	var offset := (selected - current).abs()
+	var count := offset.x + offset.y
+	var heading_note := "%d borders away" % count if count > 1 else "Across the border"
+	if count == 0:
+		heading_note = "You are here"
+	if selected == pin:
+		heading_note += "   ·   Pinned"
+	_words(c, pencil, Vector2(1295, 232), heading_note, 25, RED)
+	_words(c, heading, Vector2(1295, 286), address(selected), 41, INK)
+	var detail := "Uncharted ground"
+	var desc := "Follow pale stones across the water. Dark channels are too deep to wade."
+	if leads.has(selected):
+		detail = "Witness report" if arm_search else "Commission"
+		desc = "Search the kilns for the lost sleeve. Look for pale cloth on a winch." if arm_search else "Open the local survey on this sheet to pick up the trail."
+	elif selected == Vector2i.ZERO:
+		detail = "Mara’s camp"
+		desc = "Compare a radio fix with a refuge report to locate the lost sleeve." if arm_search else "Check the camp locker and choose a border to explore."
 	elif visited.has(selected) or selected == current:
-		title = "Travelled ground"
-		desc = "You have walked this sheet. Return to find its local notes, surveyed shelters and marked trails."
-	_words(c, pencil, Vector2(1295, 386), "Underfoot" if current == selected else "In the field book", 25, PENCIL)
-	_words(c, heading, Vector2(1295, 452), title, 39, INK)
-	c.draw_multiline_string(body, Vector2(1295, 520), desc, HORIZONTAL_ALIGNMENT_LEFT, 470, 28, 4, INK)
+		detail = "Travelled ground"
+		desc = "Open the district survey here to find your recorded shelters and trails."
+	var border := _next_border(selected)
+	if border != Vector2i.ZERO:
+		var name := SurveyCountry.bearing_name(Vector2(border)).capitalize()
+		detail = "%s ford   ·   %d paces" % [name, roundi(_passes[border] / ExpeditionPlayer.STRIDE)]
+	_words(c, body, Vector2(1295, 329), detail, 26, FieldLedger.MOSS)
+	c.draw_multiline_string(body, Vector2(1295, 370), desc, HORIZONTAL_ALIGNMENT_LEFT, 475, 25, 2, INK)
+	FieldLedger.rule(c, Vector2(1295, 423), Vector2(1763, 423))
+	var has_reports := _choices.any(func(cell: Vector2i) -> bool: return leads.has(cell))
+	_words(c, heading, Vector2(1295, 462), "Reports & crossings" if has_reports else "Border crossings", 29, INK)
+	c.draw_string(pencil, Vector2(1570, 462), "To ford", HORIZONTAL_ALIGNMENT_RIGHT, 183, 23, PENCIL)
+	var height := CHOICES.size.y / ROWS
+	for i: int in _choices.size():
+		var cell := _choices[i]
+		var origin := CHOICES.position + Vector2(0, i * height)
+		var active := cell == selected
+		var ink := PAPER if active else INK
+		if active:
+			c.draw_rect(Rect2(origin, Vector2(CHOICES.size.x, height)), SELECTED_INK)
+		else:
+			c.draw_line(origin, origin + Vector2.RIGHT * CHOICES.size.x, Color(PENCIL, 0.28), 1.3)
+		var dir := _next_border(cell)
+		var report := leads.has(cell)
+		var title := address(cell) if report else SurveyCountry.bearing_name(Vector2(cell - current)).capitalize()
+		var icon := "?" if report else ("□" if visited.has(cell) else "+")
+		_words(c, body, origin + Vector2(14, 35), icon, 23, ink)
+		_words(c, body, origin + Vector2(45, 35), title, 23, ink)
+		var status := "Lead" if report else ("Return" if visited.has(cell) else "Explore")
+		_words(c, pencil, origin + Vector2(232, 35), status, 23, PAPER if active else PENCIL)
+		if dir != Vector2i.ZERO:
+			var distance := "%d paces" % roundi(_passes[dir] / ExpeditionPlayer.STRIDE)
+			c.draw_string(body, origin + Vector2(337, 35), distance, HORIZONTAL_ALIGNMENT_RIGHT, 118, 22, ink)
 	var button := Rect2(1295, 720, 468, 68)
 	var actionable: bool = selected != current or pin == selected
 	c.draw_rect(button, FieldLedger.MOSS if actionable else PENCIL)
-	var action := "Lift bearing" if pin == selected else ("Set bearing" if actionable else "On this sheet")
-	_words(c, body, button.position + Vector2(20, 45), action, 29, FieldLedger.CREAM)
-	if actionable: _words(c, pencil, button.position + Vector2(369, 43), "Enter", 22, FieldLedger.CREAM)
-	_words(c, body, Vector2(1295, 850), "%d travelled    ·    %d reported" % [visited.size(), leads.size()], 23, PENCIL)
+	var action := "Lift bearing" if pin == selected else ("Set bearing" if actionable else "Choose a crossing")
+	_words(c, body, button.position + Vector2(20, 45), action, 29, PAPER)
+	if actionable:
+		_words(c, pencil, button.position + Vector2(369, 43), "Enter", 23, PAPER)
+	var note := "%d travelled    ·    %d reported" % [visited.size(), leads.size()]
+	if pin is Vector2i:
+		note = "C    Trace the crossing on your map"
+	_words(c, pencil, Vector2(1295, 842), note, 25, INK)
 
 
 ## A coloured proof of the real watershed is printed only once the player has walked it.
 func _plate(cell: Vector2i) -> ImageTexture:
 	if not _tiles.has(cell):
 		var terrain := CountryGeography.new(_tile_seed, cell)
-		var resolution := 32
+		var resolution := 64
 		var image := Image.create_empty(resolution, resolution, false, Image.FORMAT_RGB8)
 		for y: int in resolution:
 			for x: int in resolution:
@@ -276,8 +366,10 @@ func _mark(c: Control, cell: Vector2i, p: Vector2) -> void:
 		c.draw_rect(square, Color("#a8b19a"))
 		c.draw_rect(square, PENCIL, false, 1.8)
 	else:
-		c.draw_line(p - Vector2(r * 0.55, 0), p + Vector2(r * 0.55, 0), PENCIL, 1.8)
-		c.draw_line(p - Vector2(0, r * 0.55), p + Vector2(0, r * 0.55), PENCIL, 1.8)
+		c.draw_circle(p, r + 2, PAPER, true, -1, true)
+		c.draw_circle(p, r + 2, PENCIL, false, 2, true)
+		c.draw_line(p - Vector2(r * 0.55, 0), p + Vector2(r * 0.55, 0), INK, 2.8)
+		c.draw_line(p - Vector2(0, r * 0.55), p + Vector2(0, r * 0.55), INK, 2.8)
 	if cell == Vector2i.ZERO and r >= 6:
 		c.draw_polyline(PackedVector2Array([p + Vector2(-r * 0.7, r * 0.47), p + Vector2(0, -r * 0.7), p + Vector2(r * 0.7, r * 0.47)]), INK, 2, true)
 	if leads.has(cell):

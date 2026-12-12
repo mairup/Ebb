@@ -46,16 +46,32 @@ func enter(site: SurveySite, depth: int = 1) -> void:
 	var data: Dictionary = floors.get(Vector2i(site.id, depth), {})
 	floor_node = SurveyDelve.new()
 	_parent.add_child(floor_node)
-	floor_node.setup(_player, _combat, _world.world_seed, site, depth, data)
+	var deepest := 1
+	if depth == 1:
+		for key: Vector2i in floors:
+			if key.x == site.id:
+				deepest = maxi(deepest, key.y)
+	floor_node.setup(_player, _combat, _world.world_seed, site, depth, data, deepest)
+	floor_node.light_with(_atmosphere)
+	for child: Node in _parent.get_children():
+		if child is TrailAudio:
+			floor_node.cue.connect(child.cue)
+			break
 	_player.region = site.region
 	_player.set_chalk_mark(data.get("chalk", Vector2.INF))
 	restore_drops(data.get("drops", []))
 	floor_node.leave_requested.connect(leave)
+	floor_node.winch_requested.connect(_ride_winch)
 	floor_node.descend_requested.connect(enter.bind(site, depth + 1))
 	floor_node.relic_recovered.connect(relic_recovered.emit)
 	floor_node.guard_fell.connect(guard_fell.emit)
 	_reset_camera()
 	changed.emit()
+
+
+func _ride_winch(destination: int) -> void:
+	if floors.has(Vector2i(mouth.id, destination)):
+		enter(mouth, destination)
 
 
 func leave() -> void:

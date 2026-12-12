@@ -1,6 +1,6 @@
 extends SceneTree
 
-## godot --headless --fixed-fps 60 --path . --script res://tests/delve_playtest.gd
+## godot --headless --fixed-fps 60 --path . --script res://tests/delve_playtest.gd -- --ephemeral
 var failures := 0
 var reports := 0
 var down := 0
@@ -26,8 +26,11 @@ func _run() -> void:
 	player.set_physics_process(false)
 	combat.set_physics_process(false)
 	var layouts: Dictionary = {}
-	for seed_value: int in 24:
-		for depth: int in [1,3,12]:
+	var cuts: Array[int] = [0, 0, 0, 0]
+	var far_seams := 0
+	var digest: Array[int] = []
+	for seed_value: int in 200:
+		for depth: int in [1,2,3,4,12]:
 			var floor_node := _open(world, player, combat, WorldSeed.new(seed_value), site, depth)
 			var expected := 3 if depth >= 3 else 2
 			_check(combat.enemies.size() == expected and floor_node.threat <= 5, "a floor has 2–3 guards and capped threat")
@@ -36,10 +39,34 @@ func _run() -> void:
 			_check(sentry.kind == expected_sentry, "the quarry gallery introduces moths before its bellkeeper")
 			var route := _route(floor_node, &"shaft", true)
 			_check(not route.is_empty() and not _route(floor_node, &"ration", false).is_empty() and not _route(floor_node, &"relic", false).is_empty(), "every fixture is connected and a route to the shaft avoids the watch")
-			layouts[hash(floor_node.floor_cells)] = true
+			var plan: RefCounted = floor_node.plan
+			cuts[plan.cut] += 1
+			var sealed: Dictionary = floor_node.floor_cells
+			var seam: Vector2i = plan.marks[&"seam"]
+			var gift: Vector2i = plan.marks[&"gift"]
+			var print_cell: Vector2i = plan.marks[&"print"]
+			var behind := seam + (gift - seam).sign()
+			if seam.distance_to(plan.marks[&"far"]) < 3:
+				far_seams += 1
+			var label := "seed %d, depth %d" % [seed_value, depth]
+			_check(not sealed.has(behind) and not sealed.has(gift) and not sealed.has(print_cell), "secret sealed at " + label)
+			_check(_connected(plan) and sealed.has(seam), "every open cell reachable at " + label)
+			_check(_safe_track(floor_node), "quiet rail and solid border at " + label)
+			if depth % 3 == 0:
+				_check(floor_node._relic in [&"blood_ring", &"hemophilia"] and floor_node.gift != floor_node._relic, "boss cache at " + label)
+			var fingerprint := hash(sealed)
+			layouts[fingerprint] = true
+			digest.append(fingerprint)
+			plan.open_passage()
+			_check(sealed.has(behind) and sealed.has(gift) and sealed.has(print_cell) and _connected(plan), "secret joins open floor at " + label)
+			digest.append(hash(sealed))
+			digest.append(hash([plan.marks, floor_node.gift, floor_node._relic, floor_node._ration]))
 			floor_node.shutdown()
 			floor_node.free()
-	_check(layouts.size() >= 65, "independent mines and depths change gallery layout across seeds")
+		if seed_value % 10 == 0:
+			await process_frame
+	print("Gallery sweep: 200 seeds, layouts ", layouts.size(), ", cuts ", cuts, ", far seams ", far_seams, ", digest ", hash(digest))
+	_check(layouts.size() >= 990 and cuts.min() >= 200 and far_seams > 200, "variety across mines and depths")
 
 	var mine := _open(world, player, combat, WorldSeed.new(13), site, 3)
 	var fingerprint := hash(mine.floor_cells)
@@ -110,6 +137,37 @@ func _run() -> void:
 	_check(legacy.snapshot().guards[0].kind == old_guard.kind, "saving a legacy gallery records its restored species")
 	legacy.shutdown()
 	legacy.free()
+	for region: int in [2, 4]:
+		site.region = region
+		var den := _open(world, player, combat, WorldSeed.new(13), site, 3)
+		var boss: ExpeditionCombat.Enemy = den._guards[0]
+		var glass := region == 2
+		var expected_kind := &"glasswing" if glass else &"cinder_stag"
+		_check(boss.kind == expected_kind, "regional third-floor boss")
+		var aim := boss.global_position + Vector2(158, 0)
+		boss.advance(0.01, aim)
+		var forecast := boss._fan()
+		boss.advance(boss.windup, aim + Vector2(0, 70))
+		_check(combat.projectiles.size() == (6 if glass else 4), "distinct boss fan")
+		for index: int in combat.projectiles.size():
+			var velocity: Vector2 = combat.projectiles[index].motion
+			_check(velocity.normalized().is_equal_approx(forecast[index]), "patterns match the locked warning")
+		combat.clear_projectiles()
+		boss.advance(boss.recovery, aim)
+		boss.advance(0.01, aim)
+		if glass:
+			_check(is_equal_approx(boss._fan()[0].angle(), PI / 6), "second web leaves a safe centre line")
+		else:
+			_check(boss.attack == ExpeditionCombat.Enemy.Attack.CHARGE, "stag follows the split fan with a charge")
+		boss.take_damage(18)
+		var hp := boss.health
+		var state: Dictionary = bytes_to_var(var_to_bytes(den.snapshot()))
+		den.shutdown()
+		den.free()
+		den = _open(world, player, combat, WorldSeed.new(13), site, 3, state)
+		_check(den._guards[0].kind == expected_kind and den._guards[0].health == hp, "boss wounds survive departure")
+		den.shutdown()
+		den.free()
 	print("Delve gallery geometry, playthrough, cover and persistence: %d failures; %d distinct layouts; walk %.1f s" % [failures, layouts.size(), ticks/60.0])
 	quit(1 if failures else 0)
 
@@ -155,6 +213,37 @@ func _quiet(floor_node: Node2D, cell: Vector2i) -> bool:
 	return true
 
 
+func _connected(plan: RefCounted) -> bool:
+	var start: Vector2i = plan.marks[&"rope"]
+	var stack: Array[Vector2i] = [start]
+	var seen := {start:true}
+	while not stack.is_empty():
+		var at: Vector2i = stack.pop_back()
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.DOWN,Vector2i.UP]:
+			var next := at + direction
+			if not seen.has(next) and plan.floor_cells.has(next):
+				seen[next] = true
+				stack.append(next)
+	return seen.size() == plan.floor_cells.size()
+
+
+func _safe_track(mine: Node2D) -> bool:
+	var inner := Rect2i(Vector2i.ONE, mine.SIZE - Vector2i(2,2))
+	for cell: Vector2i in mine.floor_cells:
+		if not inner.has_point(cell):
+			return false
+	var cursor: Vector2i = mine.marks[&"rope"]
+	for end: Vector2i in mine.plan.track:
+		var step := (end - cursor).sign()
+		if step.x * step.y != 0:
+			return false
+		while cursor != end:
+			cursor += step
+			if not mine.floor_cells.has(cursor) or not _quiet(mine, cursor):
+				return false
+	return cursor == mine.marks[&"shaft"]
+
+
 func _wall_face(floor_node: Node2D) -> Vector2:
 	for cell: Vector2i in floor_node.floor_cells:
 		if not floor_node.floor_cells.has(cell+Vector2i.UP) and cell.distance_to(floor_node.marks[&"rope"]) < 3:
@@ -182,4 +271,5 @@ func _walk(floor_node: Node2D, player: ExpeditionPlayer, route: Array[Vector2i])
 func _check(ok: bool, message: String) -> void:
 	if not ok:
 		failures += 1
-		push_error(message)
+		if failures <= 5:
+			push_error(message)

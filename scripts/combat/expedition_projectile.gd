@@ -5,6 +5,7 @@ var motion: Vector2
 var damage: float
 var life: float
 var radius: float
+var range_center := Vector2.INF
 var max_targets: int = 1
 var restores_blood: bool = false
 var mirror := false

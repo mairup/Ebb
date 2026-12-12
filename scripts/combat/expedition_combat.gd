@@ -9,6 +9,7 @@ signal enemy_removed(enemy: Node2D, by_player: bool)
 signal hostile_windup
 
 const Enemy := preload("res://scripts/combat/expedition_enemy.gd")
+const Roamer := preload("res://scripts/combat/roaming_enemy.gd")
 const Shot := preload("res://scripts/combat/expedition_projectile.gd")
 const PLAYER_CENTER := Vector2(0, -45)
 const PLAYER_RADIUS := 24.0 # The player's collision rectangle is 52 pixels wide.
@@ -38,20 +39,31 @@ func setup(player: CharacterBody2D, sample_ground: Callable = Callable(), clip_t
 		add_child(trail)
 
 
+## Sample at the same foot position used for movement, including outside loaded chunks.
+func surface_at(feet: Vector2) -> BiomeData.Biome:
+	return _sample_ground.call(feet) if _sample_ground.is_valid() else BiomeData.Biome.GRASS
+
+
 ## Adds an enemy centered on [param at] in world coordinates.
-func spawn_enemy(kind: StringName, at: Vector2, guard_radius: float = INF, threat: int = 0) -> Node2D:
-	var enemy := Enemy.new()
+func spawn_enemy(kind: StringName, at: Vector2, guard_radius: float = INF, threat: int = 0,
+		ground: RoamingGround = null) -> Node2D:
+	var enemy: Enemy = Roamer.new() if ground != null else Enemy.new()
+	if enemy is Roamer:
+		enemy.ground = ground
+		var player := target as ExpeditionPlayer
+		if player != null:
+			enemy.supply_dropped.connect(player.inventory.spawn_pickup)
 	if not enemy.configure(kind, threat):
 		push_error("Unknown expedition enemy: %s" % kind)
 		enemy.free()
 		return null
 	add_child(enemy)
 	enemy.global_position = at
-	enemy.bind_ground(_sample_ground)
+	enemy.bind_ground(_sample_ground, ground != null)
 	enemy.home = enemy.global_position
 	enemy.guard_radius = guard_radius
 	enemy.windup_started.connect(hostile_windup.emit)
-	enemy.projectile_requested.connect(_enemy_projectile.bind(enemy.damage_factor))
+	enemy.projectile_requested.connect(_enemy_projectile.bind(enemy.damage_factor, enemy))
 	enemy.strike.connect(_enemy_strike.bind(enemy))
 	if kind == &"dwarf_thief":
 		enemy.snatch_requested.connect(_snatch.bind(enemy))
@@ -117,6 +129,10 @@ func _physics_process(delta: float) -> void:
 			continue
 		if not encounters_awake and not enemy.engaged:
 			continue
+		if enemy is Roamer:
+			enemy.roam(active_time, target.global_position, center)
+			_repel_contact(enemy)
+			continue
 		var shot_reach: float = SHOT_SPEED * SHOT_LIFETIME + enemy.hit_radius + SHOT_HIT_MARGIN
 		var retaliating: bool = (enemy.engaged and enemy.health < enemy.max_health
 			and enemy.global_position.distance_squared_to(origin) <= shot_reach * shot_reach)
@@ -144,6 +160,8 @@ func _advance_shot(shot: Shot, center: Vector2, time: float) -> bool:
 			shot.global_position = _clip_bank(start, destination)
 		else:
 			shot.global_position = destination
+		if shot.range_center.is_finite() and shot.global_position.distance_squared_to(shot.range_center) > RoamingGround.RANGE ** 2:
+			return true
 		if shot.kind == &"blood":
 			if _resolve_blood(shot, start):
 				return true
@@ -281,21 +299,29 @@ func _damage_enemy(enemy: Enemy, damage: float, by_player: bool = false) -> void
 		var player := target as ExpeditionPlayer
 		player.inventory.place_item(enemy.stolen_item, feet)
 		enemy.stolen_item = null
+	if by_player and enemy is Roamer:
+		enemy.drop_supply()
 	if enemy.kind == &"lava_spirit":
 		for i: int in 6:
 			var out := Vector2.RIGHT.rotated(TAU * i / 6.0)
-			_enemy_projectile(&"magma", enemy.global_position + out * enemy.hit_radius, out, enemy.damage_factor)
+			_enemy_projectile(&"magma", enemy.global_position + out * enemy.hit_radius, out, enemy.damage_factor, enemy)
 	enemy.queue_free()
 	enemy_removed.emit(enemy, by_player)
 	enemy_defeated.emit(enemy.kind, feet)
 
 
-func _enemy_projectile(kind: StringName, origin: Vector2, direction: Vector2, damage_factor: float = 1.0) -> void:
+func _enemy_projectile(kind: StringName, origin: Vector2, direction: Vector2, damage_factor: float = 1.0,
+		source: Enemy = null) -> void:
+	var shot: Shot
 	match kind:
-		&"web": _add_shot(kind, origin, direction, 205.0, 7.0 * damage_factor, 3.35)
-		&"heavy_web": _add_shot(kind, origin, direction, 205.0, 10.0 * damage_factor, 3.35)
-		&"thorn": _add_shot(kind, origin, direction, 262.0, 8.0 * damage_factor, 2.35)
-		&"magma": _add_shot(kind, origin, direction, 235.0, 11.0 * damage_factor, 3.45)
+		&"web": shot = _add_shot(kind, origin, direction, 205.0, 7.0 * damage_factor, 3.35)
+		&"heavy_web": shot = _add_shot(kind, origin, direction, 205.0, 10.0 * damage_factor, 3.35)
+		&"thorn": shot = _add_shot(kind, origin, direction, 262.0, 8.0 * damage_factor, 2.35)
+		&"magma": shot = _add_shot(kind, origin, direction, 235.0, 11.0 * damage_factor, 3.45)
+		_: return
+	# Keep the boundary after the shooter sleeps or dies, including the spirit's death burst.
+	if source is Roamer:
+		shot.range_center = source.home
 
 
 func _add_shot(kind: StringName, origin: Vector2, direction: Vector2, speed: float, damage: float, life: float) -> Shot:

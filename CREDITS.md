@@ -19,6 +19,8 @@ gameplay sprites were assembled at pixel scale with custom bandages, equipment,
 animation and foot placement. The title landscape, painted ground textures,
 field journal portraits and equipment stills also use OpenAI image generation.
 
+The Fieldwork travelers, roadside props and illustrated mail train were created for Ebb with OpenAI image generation. The game animates the field sprites, ink, light, regional vegetation and the two new cave guardians in Godot. The mail bell is synthesized in TrailAudio.
+
 The Backcountry ground painting contains sixteen material studies. Its scenery atlas contains forty original field specimens across five biomes. Both were produced for Ebb using OpenAI ImageGen and assembled for the game. The water, molten surfaces and ground washes are animated or shaded in Godot.
 
 <details>

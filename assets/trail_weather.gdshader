@@ -5,6 +5,7 @@ uniform vec2 camera_world;
 uniform vec2 player_world;
 uniform vec2 view_extent;
 uniform vec3 weather; // marsh mist, snow, ash
+uniform vec3 air; // leaves, fireflies, sunlight
 uniform float travel_time;
 uniform float fog_density;
 uniform float rain;
@@ -39,6 +40,33 @@ float drizzle(vec2 world) {
 	return streak * smoothstep(0.30, 0.87, grain(cell + 4.0));
 }
 
+// A passing leaf flutters edge-on. Fireflies trace slower loops in the fen.
+// The orbit stays inside its cell so it never jumps at a cell boundary.
+vec2 windfall(vec2 world) {
+	vec2 grid = (world - travel_time * vec2(23.0, 11.0)) / 256.0;
+	vec2 cell = floor(grid);
+	float seed = grain(cell);
+	float turn = seed * TAU + travel_time * (1.55 + seed * 0.62);
+	vec2 orbit = vec2(sin(turn), cos(turn * 1.33));
+	vec2 center = 0.23 + vec2(grain(cell + 19.0), grain(cell + 7.0)) * 0.54;
+	vec2 d = (fract(grid) - center) * 256.0 - orbit * 22.0;
+	float flicker = smoothstep(0.08, 0.96, sin(turn * 1.24));
+	float glow = 1.0 - smoothstep(0.0, 14.0, length(d));
+	float fly = glow * glow * 0.38 + 1.0 - smoothstep(0.8, 3.4, length(d));
+	vec2 axis = vec2(cos(turn), sin(turn));
+	vec2 local = vec2(dot(d, axis), dot(d, vec2(axis.y, -axis.x)));
+	float blade = abs(local.y + local.x * local.x * 0.067) + abs(local.x) * 0.49;
+	float leaf = 1.0 - smoothstep(1.7, 3.5, blade + 1.7 * abs(sin(turn * 1.76)));
+	return vec2(leaf * air.x * smoothstep(0.24, 0.66, seed), fly * flicker * air.y);
+}
+
+float sunbeams(vec2 world) {
+	float across = world.x - world.y * 0.50 - 12.0 * travel_time;
+	float cut = noise_at(vec2(across / 115.0, travel_time * 0.037));
+	float streak = noise_at(vec2(across / 32.0, travel_time * 0.061));
+	return smoothstep(0.53, 0.91, cut * 0.74 + streak * 0.26);
+}
+
 void fragment() {
 	vec2 world = camera_world + (UV - 0.5) * view_extent;
 	float edge = smoothstep(0.27, 0.74, length((UV - 0.5) * vec2(0.93, 1.07)));
@@ -49,9 +77,16 @@ void fragment() {
 	float drops = drizzle(world) * rain * 0.27;
 	float snow = mote(world, vec2(-12.0, -26.0)) * weather.y * 0.67;
 	float ember = mote(world, vec2(5.0, 28.0)) * weather.z * 0.83;
-	float alpha = clamp(shade + fog + drops + snow + ember, 0.0, 1.0);
+	vec2 drift = windfall(world) * (1.0 - fog) * smoothstep(90.0, 210.0, distance(world, player_world));
+	float beams = sunbeams(world) * air.z * (1.0 - fog) * (1.0 - UV.y * 0.83) * 0.105;
+	float pollen = mote(world, vec2(-19.0, 7.0)) * air.x * 0.53;
+	float leaf = drift.x * 0.77;
+	float fly = drift.y * 0.78;
+	float alpha = clamp(shade + fog + drops + snow + ember + leaf + fly + beams + pollen, 0.0, 1.0);
 	vec3 ink = vec3(0.027, 0.043, 0.059) * shade + vec3(0.55, 0.65, 0.60) * fog;
 	ink += vec3(0.82, 0.88, 0.84) * snow + vec3(1.0, 0.52, 0.23) * ember;
 	ink += vec3(0.70, 0.78, 0.78) * drops;
+	ink += vec3(1.0, 0.91, 0.63) * (beams + pollen) + vec3(0.89, 0.97, 0.39) * fly;
+	ink += vec3(0.87, 0.55, 0.19) * leaf;
 	COLOR = vec4(ink / max(alpha, 0.001), alpha);
 }

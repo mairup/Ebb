@@ -687,6 +687,29 @@ func _regain_trail(destination: Vector2) -> bool:
 				grid.set_point_solid(id)
 			elif not atlas.has_trail(id):
 				grid.set_point_weight_scale(id, 2.0)
+	# A curved bank can cross the start tile while its centre is deep water.
+	# Pick a reachable centre, then walk to it using normal player controls.
+	if grid.is_point_solid(start):
+		var nearest := INF
+		var footing := start
+		for neighbor: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var cell := start + neighbor
+			if grid.is_point_solid(cell):
+				continue
+			var center := (Vector2(cell) + Vector2.ONE * 0.5) * tile
+			var distance := player.position.distance_to(center)
+			if distance >= nearest:
+				continue
+			var clear := true
+			for i: int in range(1, 17):
+				var at := player.position.lerp(center, i / 16.0)
+				if game.world.sample_surface(at) in [BiomeData.Biome.WATER, BiomeData.Biome.MOLTEN, BiomeData.Biome.CAVE_WALL]:
+					clear = false
+					break
+			if clear:
+				nearest = distance
+				footing = cell
+		start = footing
 	var path := grid.get_id_path(start, end)
 	if path.is_empty():
 		_check(false, "no walkable detour from %s to %s on sheet %s" % [start, end, game.country.cell])
@@ -699,6 +722,8 @@ func _regain_trail(destination: Vector2) -> bool:
 
 
 func _choose_training() -> void:
+	if hud.screen == ExpeditionHUD.Screen.PLAY and player.upgrade_points > 0:
+		_key(KEY_U)
 	while hud.screen == ExpeditionHUD.Screen.UPGRADE and player.upgrade_points > 0:
 		var card := 3 if longwalk else upgrades % 4
 		var before := player.upgrade_ranks[card]

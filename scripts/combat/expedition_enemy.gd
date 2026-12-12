@@ -10,14 +10,15 @@ const TerrainMotion := preload("res://scripts/player_terrain.gd")
 # Enemy nodes are centered on their torsos. Match the shadow used by their artwork.
 const FOOT_OFFSET := Vector2(0, 22)
 enum State { PURSUE, WINDUP, LUNGE, RECOVER, RETREAT }
-enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER, PIKE, FORK, BELL }
+enum Attack { BITE, CHARGE, CHILL, WEB, THORN, MAGMA, ERUPTION, SNATCH, CINDER, PIKE, FORK, BELL, CRYSTAL, ANTLERS }
 const ERUPTION_RADIUS := 88.0 # A walking player can clear this circle mid-windup.
 const FORK_ANGLE := 0.30 # The paired needles leave the locked center line open at range.
 const BELL_INNER := 82.0 # Step under the lifted bell or retreat beyond its outer rim.
 const BELL_OUTER := 220.0
 const TELL_INK := Color("#392f39")
 const TELL_LIGHT := Color("#ffe39a")
-const BOSS_NAMES := {&"lava_golem": "Lava Golem", &"fen_matriarch": "Fen Matriarch", &"fault_bellkeeper": "Fault Bellkeeper"}
+const BOSS_NAMES := {&"lava_golem": "Lava Golem", &"fen_matriarch": "Fen Matriarch", &"fault_bellkeeper": "Fault Bellkeeper",
+	&"glasswing": "Glasswing", &"cinder_stag": "Cinder Stag"}
 
 var kind: StringName
 var home: Vector2
@@ -142,6 +143,24 @@ func configure(enemy_kind: StringName, encounter_threat: int = 0) -> bool:
 			windup = 1.32
 			recovery = 2.15
 			hit_radius = 49.0
+		&"glasswing":
+			attack = Attack.CRYSTAL
+			max_health = 144.0
+			walk_speed = 78.0
+			reach = 305.0
+			windup = 1.28
+			recovery = 1.90
+			hit_radius = 42.0
+		&"cinder_stag":
+			attack = Attack.ANTLERS
+			max_health = 162.0
+			walk_speed = 94.0
+			reach = 245.0
+			windup = 1.36
+			recovery = 2.0
+			rush_speed = 385.0
+			rush_damage = 10.0
+			hit_radius = 46.0
 		&"lava_spirit":
 			attack = Attack.CINDER
 			max_health = 36.0
@@ -194,8 +213,8 @@ func restore_state(data: Dictionary) -> void:
 	queue_redraw()
 
 
-func bind_ground(sample_surface: Callable) -> void:
-	if not sample_surface.is_valid() or kind in [&"ice_spirit", &"lava_spirit"]:
+func bind_ground(sample_surface: Callable, stay_on_land: bool = false) -> void:
+	if not sample_surface.is_valid() or (not stay_on_land and kind in [&"ice_spirit", &"lava_spirit"]):
 		return
 	_ground = TerrainMotion.new()
 	_ground.bind(sample_surface)
@@ -337,6 +356,9 @@ func _begin_windup(target: Vector2) -> void:
 		&"fault_bellkeeper":
 			attack = Attack.BELL if boss_attack_count % 2 == 0 else Attack.ERUPTION
 			windup = 1.32 if attack == Attack.BELL else 1.40
+		&"cinder_stag":
+			attack = Attack.ANTLERS if boss_attack_count % 2 == 0 else Attack.CHARGE
+			windup = 1.36 if attack == Attack.ANTLERS else 1.1
 	if BOSS_NAMES.has(kind):
 		boss_attack_count += 1
 	impact_shown = false
@@ -347,6 +369,20 @@ func _begin_windup(target: Vector2) -> void:
 	if direction.is_zero_approx():
 		direction = Vector2.RIGHT
 	windup_started.emit()
+
+
+# Telegraph and release share the same locked bearings. Glasswing opens a gap
+# on the player's original line every second turn. The stag always leaves one.
+func _fan() -> PackedVector2Array:
+	var rays := PackedVector2Array()
+	if attack == Attack.CRYSTAL:
+		var turn := PI / 6.0 if boss_attack_count % 2 == 0 else 0.0
+		for i: int in 6:
+			rays.append(direction.rotated(turn + i * PI / 3.0))
+	else:
+		for angle: float in [-0.88, -0.36, 0.36, 0.88]:
+			rays.append(direction.rotated(angle))
+	return rays
 
 
 func _release(target: Vector2) -> void:
@@ -360,6 +396,10 @@ func _release(target: Vector2) -> void:
 			if attack == Attack.WEB and kind != &"spider":
 				shot_kind = &"heavy_web"
 			projectile_requested.emit(shot_kind, global_position + direction * hit_radius, direction)
+		Attack.CRYSTAL, Attack.ANTLERS:
+			var kind_of_shot := &"web" if attack == Attack.CRYSTAL else &"magma"
+			for ray: Vector2 in _fan():
+				projectile_requested.emit(kind_of_shot, global_position + ray * hit_radius, ray)
 		Attack.CINDER:
 			projectile_requested.emit(&"magma", global_position + direction * hit_radius, direction)
 		Attack.FORK:
@@ -428,7 +468,10 @@ func _draw() -> void:
 		else:
 			_tell_arc(Vector2.ZERO, hit_radius + 9.0, progress)
 			var line_end: float = minf(reach, global_position.distance_to(aimed_at))
-			if attack == Attack.FORK:
+			if attack in [Attack.CRYSTAL, Attack.ANTLERS]:
+				for ray: Vector2 in _fan():
+					_tell_line(ray, reach)
+			elif attack == Attack.FORK:
 				for spread: float in [-FORK_ANGLE, FORK_ANGLE]:
 					var heading := direction.rotated(spread)
 					_tell_line(heading, reach)
@@ -449,7 +492,7 @@ func _draw() -> void:
 	if health < max_health or (engaged and (BOSS_NAMES.has(kind) or threat > 0)):
 		var width: float = 104.0 if BOSS_NAMES.has(kind) else 46.0
 		var bar_pos := Vector2(-width * 0.5, -hit_radius - 27.0)
-		if kind == &"fen_matriarch":
+		if kind in [&"fen_matriarch", &"cinder_stag", &"glasswing"]:
 			bar_pos.y = -107.0 # Clear the crown and raised primaries.
 		if BOSS_NAMES.has(kind):
 			var title: String = BOSS_NAMES[kind]

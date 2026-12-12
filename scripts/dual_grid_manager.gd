@@ -11,14 +11,14 @@ enum River { DRY, SHALLOW, DEEP, FORD }
 const WATER_SOURCE := 1
 # Ground colors are intentionally quieter than enemies, blood shots and the beacon.
 const COLORS := {
-	BiomeData.Biome.GRASS: Color("#5b6856"), BiomeData.Biome.WATER: Color("#344c50"),
-	BiomeData.Biome.SWAMP: Color("#536357"), BiomeData.Biome.ICE: Color("#a6babb"),
+	BiomeData.Biome.GRASS: Color("#648948"), BiomeData.Biome.WATER: Color("#344c50"),
+	BiomeData.Biome.SWAMP: Color("#436950"), BiomeData.Biome.ICE: Color("#a6babb"),
 	BiomeData.Biome.ROCKY: Color("#786d69"), BiomeData.Biome.LAVA: Color("#56484b"),
 	BiomeData.Biome.CINDER: Color("#38363e"), BiomeData.Biome.MOLTEN: Color("#c95d36"),
-	BiomeData.Biome.GRASS_TRAIL: Color("#8f876c"),
-	BiomeData.Biome.SWAMP_TRAIL: Color("#7d7962"), BiomeData.Biome.ICE_TRAIL: Color("#c0c9bc"),
-	BiomeData.Biome.ROCKY_TRAIL: Color("#9d8a76"), BiomeData.Biome.LAVA_TRAIL: Color("#927161"),
-	BiomeData.Biome.GROVE: Color("#45574b"), BiomeData.Biome.REEDBANK: Color("#6a725d"),
+	BiomeData.Biome.GRASS_TRAIL: Color("#a58b5d"),
+	BiomeData.Biome.SWAMP_TRAIL: Color("#907c60"), BiomeData.Biome.ICE_TRAIL: Color("#d4cebb"),
+	BiomeData.Biome.ROCKY_TRAIL: Color("#b19269"), BiomeData.Biome.LAVA_TRAIL: Color("#a37554"),
+	BiomeData.Biome.GROVE: Color("#365f44"), BiomeData.Biome.REEDBANK: Color("#899553"),
 	BiomeData.Biome.BLUE_ICE: Color("#7c9a9f"), BiomeData.Biome.CREVASSE: Color("#505f73"),
 	BiomeData.Biome.SCREE: Color("#665b59"), BiomeData.Biome.SHALE: Color("#92857a"),
 	BiomeData.Biome.BURNT_CRUST: Color("#674e4d"),
@@ -33,6 +33,7 @@ var _contacts: Dictionary[Vector2i, Vector4i] = {}
 const CORNER_CELLS: Array[Vector2i] = [Vector2i(-1, -1), Vector2i.UP, Vector2i.LEFT, Vector2i.ZERO]
 
 # The sixteen painted swatches share the display palette of the survey map.
+const FIELD_BRUSH := preload("res://assets/trail_brush.png")
 const GROUND := preload("res://assets/backcountry_ground.png")
 const PATCH_MEANS: Array[Vector3] = [
 	Vector3(0.297, 0.276, 0.133), Vector3(0.264, 0.191, 0.148), Vector3(0.238, 0.190, 0.154), Vector3(0.324, 0.254, 0.185),
@@ -50,6 +51,8 @@ func _ground_material(patch: int, deposit: int, strength: float, exposure: float
 	material.set_shader_parameter("atlas_cell", Vector2(patch % 4, floori(patch / 4.0)))
 	material.set_shader_parameter("mean_ink", PATCH_MEANS[patch])
 	material.set_shader_parameter("outdoor_ground", true)
+	material.set_shader_parameter("field_brush", FIELD_BRUSH)
+	material.set_shader_parameter("growing", patch < 4)
 	material.set_shader_parameter("deposit_cell", Vector2(deposit % 4, floori(deposit / 4.0)))
 	material.set_shader_parameter("deposit_ink", PATCH_MEANS[deposit])
 	material.set_shader_parameter("deposit_exposure", exposure)
@@ -71,16 +74,16 @@ func _flow_material(kind: int) -> ShaderMaterial:
 
 func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	var surfaces: Dictionary[int, ShaderMaterial] = {}
-	surfaces[BiomeData.Biome.GRASS] = _ground_material(0, 1, 0.98, 0.77)
-	surfaces[BiomeData.Biome.GROVE] = _ground_material(1, 0, 0.94, 1.10)
-	surfaces[BiomeData.Biome.SWAMP] = _ground_material(2, 3, 0.96, 0.88)
-	surfaces[BiomeData.Biome.REEDBANK] = _ground_material(3, 2, 1.00, 0.81)
-	surfaces[BiomeData.Biome.ICE] = _ground_material(4, 5, 1.19, 0.84)
-	surfaces[BiomeData.Biome.BLUE_ICE] = _ground_material(5, 4, 1.04, 1.12)
+	surfaces[BiomeData.Biome.GRASS] = _ground_material(0, 1, 0.69, 0.77)
+	surfaces[BiomeData.Biome.GROVE] = _ground_material(1, 0, 0.63, 1.34)
+	surfaces[BiomeData.Biome.SWAMP] = _ground_material(2, 3, 0.68, 1.09)
+	surfaces[BiomeData.Biome.REEDBANK] = _ground_material(3, 2, 0.67, 0.68)
+	surfaces[BiomeData.Biome.ICE] = _ground_material(4, 5, 0.94, 0.84)
+	surfaces[BiomeData.Biome.BLUE_ICE] = _ground_material(5, 4, 0.93, 1.12)
 	surfaces[BiomeData.Biome.CREVASSE] = surfaces[BiomeData.Biome.BLUE_ICE]
-	surfaces[BiomeData.Biome.ROCKY] = _ground_material(6, 7, 1.09, 0.84)
-	surfaces[BiomeData.Biome.SHALE] = _ground_material(7, 13, 1.02, 0.77)
-	surfaces[BiomeData.Biome.SCREE] = _ground_material(13, 6, 0.98, 1.13)
+	surfaces[BiomeData.Biome.ROCKY] = _ground_material(6, 7, 0.83, 0.84)
+	surfaces[BiomeData.Biome.SHALE] = _ground_material(7, 13, 0.85, 0.77)
+	surfaces[BiomeData.Biome.SCREE] = _ground_material(13, 6, 0.82, 1.13)
 	surfaces[BiomeData.Biome.LAVA] = _ground_material(8, 9, 1.04, 0.81)
 	surfaces[BiomeData.Biome.CINDER] = _ground_material(9, 8, 1.02, 0.81)
 	surfaces[BiomeData.Biome.BURNT_CRUST] = _ground_material(10, 9, 0.98, 0.85)
@@ -88,7 +91,7 @@ func _surface_materials() -> Dictionary[int, ShaderMaterial]:
 	# Foot traffic exposes gravel, blue ice or ash between the quieter worn patches.
 	surfaces[BiomeData.Biome.GRASS_TRAIL] = _ground_material(12, 13, 0.97, 0.84)
 	surfaces[BiomeData.Biome.SWAMP_TRAIL] = _ground_material(12, 2, 0.98, 0.83)
-	surfaces[BiomeData.Biome.ICE_TRAIL] = _ground_material(4, 5, 0.95, 0.88)
+	surfaces[BiomeData.Biome.ICE_TRAIL] = _ground_material(4, 5, 0.68, 0.87)
 	surfaces[BiomeData.Biome.ROCKY_TRAIL] = _ground_material(13, 12, 0.96, 0.92)
 	surfaces[BiomeData.Biome.LAVA_TRAIL] = _ground_material(9, 12, 0.98, 0.94)
 	surfaces[BiomeData.Biome.WATER] = _flow_material(0)

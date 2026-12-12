@@ -17,7 +17,7 @@ var flash: float
 
 
 func _draw() -> void:
-	var boss: bool = kind in [&"lava_golem", &"fen_matriarch", &"fault_bellkeeper"]
+	var boss: bool = kind in [&"lava_golem", &"fen_matriarch", &"fault_bellkeeper", &"glasswing", &"cinder_stag"]
 	var size: float = 58.0 if boss else 32.0
 	draw_set_transform(Vector2(0, size * 0.68), 0.0, Vector2(1.0, 0.28))
 	draw_circle(Vector2.ZERO, size, SHADOW)
@@ -49,6 +49,8 @@ func _draw() -> void:
 		&"dwarf_pikeman": _cast(1, 128.0, face, step)
 		&"reed_heron", &"fen_matriarch": _heron(step, kind == &"fen_matriarch")
 		&"shale_moth": _moth()
+		&"glasswing": _glasswing()
+		&"cinder_stag": _stag(step)
 		&"fault_bellkeeper": _bellkeeper(step)
 		&"lava_golem": _golem(step)
 	if flash > 0.0:
@@ -181,6 +183,72 @@ func _moth() -> void:
 		draw_line(Vector2(side * 2,-12), Vector2(side * 9,-24), Color("#f0daae"), 2)
 	draw_line(Vector2(0,12), Vector2(0,-12), INK, 7)
 	draw_circle(Vector2(0,-12), 4, Color("#e1c281"))
+
+
+func _glasswing() -> void:
+	var lift := Vector2(0, -8 + 5.0 * sin(clock * 3.7))
+	var span := 1.04 if tensing else 0.75 + 0.18 * cos(clock * 7.0)
+	var gold := Color("#ffd386")
+	for side: int in [-1, 1]:
+		# Three overlapping panes on each side hinge from a common thorax.
+		for i: int in [2, 1, 0]:
+			var root := lift + Vector2(4 * side, -12 + i * 10)
+			var tip := root + Vector2((72 - 10 * i) * side * span, -52 + 44 * i)
+			var ridge := root.lerp(tip, 0.66) + Vector2(side * 9, 8)
+			var lower := root.lerp(tip, 0.55) + Vector2(side * 6, 24)
+			var edge := tip + Vector2(side * 6, 19)
+			var pane := PackedVector2Array([root, tip, edge, lower, root])
+			draw_colored_polygon(PackedVector2Array([root, tip, edge, lower]), Color("#1c475e"))
+			draw_colored_polygon(PackedVector2Array([root, tip, ridge]), Color("#ace6df"))
+			draw_colored_polygon(PackedVector2Array([ridge, edge, lower]), Color("#518a9c"))
+			draw_polyline(pane, Color("#d0f9ee"), 1.6, true)
+			draw_line(root, ridge, Color("#faf4ce"), 1.5, true)
+			draw_circle(ridge, 5, INK)
+			draw_circle(ridge, 3.3, gold if tensing else Color("#81cbc8"))
+		var feeler := lift + Vector2(side * 21, -47)
+		draw_line(lift + Vector2(0, -19), feeler, gold, 2, true)
+		draw_circle(feeler, 3, gold)
+	for i: int in range(5, -1, -1):
+		var joint := lift + Vector2(sin(clock * 3.7 - i * 0.4) * i * 0.8, i * 10 - 17)
+		_rock(joint, Vector2(12 - i, 9), Color("#233849"))
+		draw_circle(joint + Vector2(0, -2), 5.0 - i * 0.62, gold if tensing else Color("#c7faf8"))
+
+
+func _stag(step: float) -> void:
+	var chest := Color("#513735")
+	var coal := Color("#302831")
+	var flame := Color("#fff1b3") if tensing else Color("#fa8a49")
+	var brow := Vector2(6, -23 + (14 if tensing else 0) + 2.0 * sin(clock * 2.2))
+	for side: int in [-1, 1]:
+		for pair: int in 2:
+			var knee := Vector2(side * (26 - pair * 10), 17 - 7 * pair)
+			var toe := knee + Vector2(side * (pair * 8 - 3), 24 + step * side * (6 - pair * 12))
+			draw_line(knee + Vector2(0, -18), toe, coal, 9, true)
+			draw_line(knee, toe, chest.lightened(0.18), 4, true)
+			_rock(toe, Vector2(7, 5), flame)
+	_rock(Vector2(0,-3), Vector2(34, 30), chest)
+	for side: int in [-1, 1]:
+		var root := brow + Vector2(10 * side, -8)
+		var fork := root + Vector2(side * 32, -19)
+		var tip := fork + Vector2(side * 15, -29)
+		var branch := PackedVector2Array([root, fork, tip])
+		draw_polyline(branch, coal, 11, true)
+		draw_polyline(branch, Color("#bd5630"), 7, true)
+		draw_polyline(branch, flame, 2, true)
+		for tine: int in 3:
+			var start := root.lerp(fork, (tine + 1) / 3.0)
+			var end := start + Vector2(side * (tine * 6 - 9), -17 - tine * 8)
+			draw_line(start, end, Color("#a4482a"), 6, true)
+			draw_line(start, end, flame, 2, true)
+			if tensing:
+				var age := fposmod(clock * 1.7 + tine * 0.36, 1.0)
+				draw_circle(end + Vector2(sin(clock * 4 + tine) * 5, -age * 21), 3 * (1.0 - age), flame)
+	_rock(brow, Vector2(22,20), Color("#754938"))
+	_rock(brow + Vector2(4,17), Vector2(13,17), coal)
+	for side: int in [-1, 1]:
+		var eye := brow + Vector2(side * 13, 3)
+		draw_line(eye, eye + Vector2(side * 7, -4), flame, 4, true)
+		draw_line(brow + Vector2(side * 4 + 4, 25), brow + Vector2(side * 8 + 4, 29), flame, 2, true)
 
 
 func _bellkeeper(step: float) -> void:

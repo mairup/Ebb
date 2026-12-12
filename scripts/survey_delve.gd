@@ -2,17 +2,24 @@ class_name SurveyDelve
 extends Node2D
 
 ## One seeded mine level. All positions given to the expedition are world-space feet.
+signal winch_requested(destination: int)
+signal cue(id: StringName)
 signal leave_requested
 signal descend_requested
 signal relic_recovered(depth: int)
 signal guard_fell(kind: StringName, at: Vector2, player_kill: bool)
 
 const CELL := 100
-const SIZE := Vector2i(37, 23)
+const Plan := preload("res://scripts/delve_plan.gd")
+const SIZE := Plan.SIZE
 const STAGE := Vector2(81920, 81920)
 const REACH := 105.0
 const GUARD_FOOT := Vector2(0, 22)
-const MARKS := [&"rope", &"ration", &"relic", &"shaft"]
+# Each release of the counterweight drops one side. The other goes back into the rock.
+const FIXTURES := [&"rope", &"ration", &"relic", &"shaft", &"seam", &"gift", &"print", &"winch"]
+const PRINTS := ["The first lamp", "The canary boat", "The drowned bell", "The last shift"]
+const GIFTS := [&"fridge_magnet", &"garlic", &"gold_star", &"soda_can", &"red_button"]
+const DEEP_GIFTS := [&"blood_ring", &"hemophilia", &"vampire_teeth", &"ice_cube", &"cracked_mirror"]
 const CaveArt := preload("res://scripts/survey_delve_art.gd")
 
 var depth: int
@@ -27,33 +34,63 @@ var _ration: StringName
 var _relic: StringName
 var _guards: Dictionary[int, Node2D] = {}
 var _fallen: Dictionary = {}
-var _body := StaticBody2D.new()
+var plan := Plan.new()
+var winch_depth: int = 1
+var choice: StringName = &""
+var gift: StringName
+var print_xp: int
+var _body: StaticBody2D
 var _art := CaveArt.new()
 
 
-func setup(player: ExpeditionPlayer, combat: ExpeditionCombat, world_seed: WorldSeed, site: SurveySite, floor_depth: int, previous: Dictionary = {}) -> void:
+func setup(player: ExpeditionPlayer, combat: ExpeditionCombat, world_seed: WorldSeed, site: SurveySite, floor_depth: int, previous: Dictionary = {}, deepest: int = 1) -> void:
 	_player = player
 	_combat = combat
 	depth = maxi(1, floor_depth)
 	global_position = STAGE
 	var rng := world_seed.make_rng("mine/%d/%d" % [site.id, depth])
 	var decoration_seed := rng.randi()
-	_carve(rng)
+	# Old logs store player feet, chalk and loose items in absolute coordinates.
+	# Keep generating those floors with their original RNG sequence indefinitely.
+	if not previous.is_empty() and not previous.get("workings", false):
+		plan.legacy(rng)
+		if depth == 1:
+			# Inside every old rope chamber, beyond the two interaction radii.
+			plan.marks[&"winch"] = plan.marks[&"rope"] + Vector2i(1, 2)
+	else:
+		var cycle := world_seed.make_rng("workings/%d" % site.id).randi_range(0, Plan.Cut.size() - 1)
+		var shape := (cycle + depth - 1) % Plan.Cut.size()
+		plan.survey(world_seed.make_rng("passages/%d/%d" % [site.id, depth]), shape as Plan.Cut, depth)
+		choice = previous.get("choice", &"")
+		if previous.get("opened", false):
+			plan.open_passage()
+		# A complete engraving is worth up to one specimen. Take it even with a full pack.
+		print_xp = mini(12, 4 + 2 * depth)
+		var table := DEEP_GIFTS if depth % 3 == 0 else GIFTS
+		gift = table[(cycle + site.region + depth) % table.size()]
+	winch_depth = deepest if depth == 1 else 1
+	floor_cells = plan.floor_cells
+	marks = plan.marks
 	_build_walls()
 	_ration = [&"fresh_meat", &"salted_jerky", &"honeycomb"][rng.randi_range(0, 2)]
 	var specimens: Array[StringName] = [&"vampire_teeth", &"cracked_mirror", &"spare_battery", &"ice_cube"]
 	if depth >= 3:
 		specimens.append_array([&"blood_ring", &"hemophilia"])
 	_relic = specimens[rng.randi_range(0, specimens.size()-1)]
-	if not Item.SUPPLIES.has(_relic):
-		_relic = &"vampire_teeth"
+	if plan.cut >= 0 and depth % 3 == 0:
+		# Boss cases always pay out a deep specimen, distinct from the balance.
+		if gift == &"blood_ring" or gift == &"hemophilia":
+			_relic = &"hemophilia" if gift == &"blood_ring" else &"blood_ring"
+		else:
+			_relic = specimens[rng.randi_range(4, 5)]
 	ration_taken = previous.get("ration", false)
 	relic_taken = previous.get("relic", false)
 	_fallen = previous.get("fallen", {}).duplicate()
 	var pressure := site.risk - 1 + floori(depth/2.0) + floori((player.level-1)/2.0)
 	threat = clampi(int(previous.get("threat", pressure)), 0, 5)
 	add_child(_art)
-	_art.setup(floor_cells, marks, CELL, decoration_seed, site.region, depth, ration_taken, relic_taken)
+	_art.setup(plan, CELL, decoration_seed, site.region, depth, winch_depth, gift, print_xp)
+	_art.set_caches(ration_taken, relic_taken, choice)
 	player.global_position = entry_position()
 	player.velocity = Vector2.ZERO
 	player.bind_terrain(sample_surface)
@@ -62,60 +99,17 @@ func setup(player: ExpeditionPlayer, combat: ExpeditionCombat, world_seed: World
 	_spawn_watch(rng, site.region, previous.get("guards", {}))
 
 
-func _carve(rng: RandomNumberGenerator) -> void:
-	var hand := 1 if rng.randi_range(0,1) else -1
-	var near_y := rng.randi_range(9,13)
-	var hub := Vector2i(rng.randi_range(8,11), rng.randi_range(10,12))
-	var branch := Vector2i(rng.randi_range(18,21), hub.y + rng.randi_range(-1,1))
-	var join := Vector2i(rng.randi_range(26,29), hub.y + rng.randi_range(-2,2))
-	marks[&"rope"] = Vector2i(3, near_y)
-	marks[&"ration"] = Vector2i(rng.randi_range(13,17), 11 + hand*rng.randi_range(6,8))
-	marks[&"relic"] = Vector2i(rng.randi_range(21,25), 11 - hand*rng.randi_range(6,8))
-	marks[&"shaft"] = Vector2i(33, rng.randi_range(8,14))
-	marks[&"junction"] = hub
-	marks[&"branch"] = branch
-	marks[&"join"] = join
-	_gallery(marks[&"rope"], hub, true)
-	_gallery(hub, branch, true)
-	_gallery(branch, join, true)
-	_gallery(join, marks[&"shaft"], false)
-	_gallery(hub, marks[&"ration"], false)
-	_gallery(marks[&"ration"], branch, true)
-	_gallery(branch, marks[&"relic"], false)
-	_gallery(marks[&"relic"], join, true)
-	for id: StringName in MARKS:
-		_chamber(marks[id], 2)
-	_chamber(hub, 2)
-	_chamber(branch, 2)
-	if rng.randi_range(0,1) == 1:
-		var reflected: Dictionary[Vector2i, bool] = {}
-		for cell: Vector2i in floor_cells:
-			reflected[Vector2i(SIZE.x - 1 - cell.x, cell.y)] = true
-		floor_cells = reflected
-		for id: StringName in marks:
-			marks[id] = Vector2i(SIZE.x - 1 - marks[id].x, marks[id].y)
-
-
-func _gallery(start: Vector2i, end: Vector2i, horizontal_first: bool) -> void:
-	var elbow := Vector2i(end.x, start.y) if horizontal_first else Vector2i(start.x, end.y)
-	for waypoint: Vector2i in [elbow, end]:
-		var direction := (waypoint - start).sign()
-		_chamber(start, 1)
-		while start != waypoint:
-			start += direction
-			_chamber(start, 1)
-
-
-func _chamber(center: Vector2i, radius: int) -> void:
-	for x: int in range(-radius, radius+1):
-		for y: int in range(-radius, radius+1):
-			if radius == 2 and absi(x) + absi(y) == 4:
-				continue
-			floor_cells[center + Vector2i(x,y)] = true
+## Use the expedition's lamplight texture so fixtures light the player and the rock together.
+func light_with(atmosphere: TrailAtmosphere) -> void:
+	_art.light_with(atmosphere)
 
 
 func _build_walls() -> void:
 	# Merge runs of adjacent rock on each row; physical boundaries follow the feet origin.
+	if _body != null:
+		_body.collision_layer = 0
+		_body.queue_free()
+	_body = StaticBody2D.new()
 	add_child(_body)
 	for y: int in SIZE.y:
 		var start := -1
@@ -214,7 +208,11 @@ func _spawn_watch(rng: RandomNumberGenerator, region: int, saved: Dictionary) ->
 			species = saved[slot].get("kind", species)
 		elif slot == 0:
 			if depth >= 3 and depth % 3 == 0:
-				species = &"fen_matriarch" if region == 1 else &"fault_bellkeeper"
+				match region:
+					1: species = &"fen_matriarch"
+					2: species = &"glasswing"
+					4: species = &"cinder_stag"
+					_: species = &"fault_bellkeeper"
 			else:
 				species = &"reed_heron" if region == 1 else &"shale_moth"
 		var guard := _combat.spawn_enemy(species, point, 280.0, threat)
@@ -240,38 +238,79 @@ func _on_guard_removed(guard: Node2D, by_player: bool) -> void:
 
 
 func _nearby() -> StringName:
-	for id: StringName in MARKS:
-		if _player.global_position.distance_squared_to(_world(marks[id])) <= REACH*REACH:
-			return id
-	return &""
+	var nearest := &""
+	var limit := REACH * REACH
+	for id: StringName in FIXTURES:
+		if not marks.has(id) or (id == &"seam" and plan.opened):
+			continue
+		if id in [&"gift", &"print"] and not plan.opened:
+			continue
+		var distance := _player.global_position.distance_squared_to(_world(marks[id]))
+		if distance <= limit:
+			nearest = id
+			limit = distance
+	return nearest
 
 
 func prompt() -> String:
 	match _nearby():
 		&"rope": return "E   ·   Climb the return rope to the surface"
-		&"shaft": return "E   ·   Descend to gallery %d" % (depth+1)
+		&"shaft":
+			var warning := "   ·   Boss below" if (depth + 1) % 3 == 0 else ""
+			return "E   ·   Descend to gallery %d%s" % [depth + 1, warning]
+		&"winch":
+			return "E   ·   Ride the winch to gallery %d" % winch_depth if winch_depth > 1 else "Winch rests until you reach a lower gallery"
 		&"ration": return "Ration tin empty" if ration_taken else "E   ·   Pack %s" % Item.SUPPLIES[_ration][1]
 		&"relic": return "Specimen logged" if relic_taken else "E   ·   Recover %s from the specimen case" % Item.SUPPLIES[_relic][1]
+		&"seam": return "E   ·   Sound the hollow stone"
+		&"gift":
+			if choice != &"":
+				return "The balance has tipped"
+			return "E   ·   Take %s instead of %d XP" % [Item.SUPPLIES[gift][1], print_xp]
+		&"print":
+			if choice != &"":
+				return "The balance has tipped"
+			return "E   ·   Copy the engraving for %d XP instead of %s" % [print_xp, Item.SUPPLIES[gift][1]]
 	return ""
 
 
 func interact() -> void:
-	match _nearby():
+	var id := _nearby()
+	match id:
 		&"rope": leave_requested.emit()
 		&"shaft": descend_requested.emit()
+		&"winch":
+			if winch_depth > 1:
+				winch_requested.emit(winch_depth)
 		&"ration":
 			if not ration_taken and _pack(_ration):
 				ration_taken = true
-				_art.set_caches(ration_taken, relic_taken)
+				_art.set_caches(ration_taken, relic_taken, choice)
 		&"relic":
 			if not relic_taken and _pack(_relic):
 				relic_taken = true
-				_art.set_caches(ration_taken, relic_taken)
+				_art.set_caches(ration_taken, relic_taken, choice)
 				relic_recovered.emit(depth)
+		&"seam":
+			plan.open_passage()
+			_build_walls()
+			_art.reveal()
+			cue.emit(&"stone")
+			_player.notice.emit("A hidden passage. The balance lets you take one side.")
+		&"gift", &"print":
+			if choice != &"" or (id == &"gift" and not _pack(gift)):
+				return
+			choice = id
+			if choice == &"print":
+				_player.grant_xp(print_xp)
+				_player.notice.emit("%s   ·   Engraving copied   +%d XP" % [PRINTS[(depth - 1) % PRINTS.size()], print_xp])
+				cue.emit(&"stone")
+			_art.set_caches(ration_taken, relic_taken, choice)
 
 
 func _pack(kind: StringName) -> bool:
 	if _player.inventory.add_item(Item.supply(kind)):
+		cue.emit(&"supply")
 		return true
 	_player.notice.emit("Pack full. Use or drop one supply to take this.")
 	return false
@@ -285,7 +324,8 @@ func snapshot() -> Dictionary:
 		state["kind"] = guard.kind
 		state["at"] = to_local(guard.global_position)
 		guards[slot] = state
-	return {"ration": ration_taken, "relic": relic_taken, "threat": threat, "guards": guards, "fallen": _fallen.duplicate()}
+	return {"ration": ration_taken, "relic": relic_taken, "threat": threat, "guards": guards,
+		"fallen": _fallen.duplicate(), "workings": plan.cut >= 0, "opened": plan.opened, "choice": choice}
 
 
 func shutdown() -> void:

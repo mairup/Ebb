@@ -1,16 +1,20 @@
-# Ebb · Backcountry
+# Ebb · Fieldwork
 
-[Prenesi igro za Windows (ZIP)](https://github.com/mairup/Ebb/raw/refs/heads/playable-expedition/playtest/Ebb-Backcountry-Windows.zip). Razširi arhiv, zaženi `Ebb-Backcountry.exe` in pritisni **Enter**.
+[Prenesi Fieldwork za Windows (ZIP)](https://github.com/mairup/Ebb/raw/refs/heads/playable-expedition/playtest/Ebb-Fieldwork-Windows.zip). Razširi arhiv, zaženi `Ebb-Fieldwork.exe` in pritisni **Enter**.
+
+[Prenesi prejšnjo različico Backcountry za Windows (ZIP)](https://github.com/mairup/Ebb/raw/refs/heads/playable-expedition/playtest/Ebb-Backcountry-Windows.zip).
 
 Ebb je 2D preživetvena igra v Godotu 4.7. Mara ti je ustavila najhujšo krvavitev, roka pa je ostala nekje pri podrti peči. V kampu odpri zemljevid z **M**. Na začetku imaš štiri sledi. Za katero boš porabil kri in čas, odločaš sam.
+
+Fieldwork uporablja isto shranjeno odpravo kot Backcountry. Z **Enter** jo nadaljuješ. Za preizkus drugega sveta brez shranjevanja dodaj argumenta `-- --ephemeral`.
 
 ## Kako igrati
 
 Svet nastaja po kosih. Vsaka odprava dobi svoje podnebne pasove, naselja, reke in prehode. Ledeno pokrajino lahko srečaš večkrat. Roka je v eni sami oddaljeni peči. Pri Mari izveš približno smer. Radijski odmev in pričevanje v zavetišču skupaj določita območje. Če pravo peč najdeš sam, lahko rokav vzameš takoj, tudi brez boja.
 
-Z **M** odpreš krajevni zemljevid, s **C** preklopiš na atlas. Označi smer in poišči plitvino ali suh prehod med jezeri. Pol ure je spodnja meja poti do roke. Običajna hoja s postanki traja dlje. Časovne omejitve ni. Igra si zapomni obiskane kraje, zaloge in napredek.
+Z **M** odpreš krajevni zemljevid, s **C** preklopiš na atlas. Označi smer in poišči plitvino ali suh prehod med jezeri. Če se odpraviš peš, je do roke vsaj pol ure poti. Vozovnico za poštni vlak dobiš za uslugo popotniku, jamski primerek ali tri kose jantarja. Ko potrdiš območje, z **R** v kampu ali ob oddajniku poglej vozni red. **Enter** potrdi vožnjo, **Esc** jo prekliče. V jami **M** prikaže rove in pot do izbrane točke. Časovne omejitve ni. Igra si zapomni obiskane kraje, zaloge in napredek.
 
-Kri je skupna zaloga za preživetje, strele in izmike. Poškodbe ti zmanjšajo še razpoložljivo vzdržljivost za tek. Z raziskovanjem ali bojem nabiraš izkušnje. Ob napredovanju izbereš večji rezervoar zdravja, močnejši strel, hitrejše streljanje ali hitrejše gibanje. V torbo gre pet predmetov.
+Kri je skupna zaloga za preživetje, strele in izmike. Poškodbe ti zmanjšajo še razpoložljivo vzdržljivost za tek. Z raziskovanjem ali bojem nabiraš izkušnje. Ko želiš porabiti točko, pritisni **U** in izberi večjo zalogo krvi, močnejši strel, hitrejše streljanje ali hitrejše gibanje. V torbo gre pet predmetov.
 
 Poišči omarice v zavetiščih, preglej mizo v škratovski vasi ali se z vrvjo spusti v brlog. Straža pripada kraju in si zapomni poškodbe ter ukradene predmete. Ko sprejmeš naslednjo nalogo, ostaneš v isti pokrajini z opremo, stopnjo in katalogom opažanj. Nove naloge so iskanje zdravil, popravilo radijskih postaj in reševanje pogrešanega izvidnika.
 
@@ -18,7 +22,7 @@ Poišči omarice v zavetiščih, preglej mizo v škratovski vasi ali se z vrvjo 
 
 ### Zagon
 
-Za Windows odpri `Ebb-Backcountry.exe` v paketu za preizkus. Za razvoj odpri `project.godot` z Godotom 4.7 in pritisni **F5**. Za isto pokrajino zaženi `Ebb-Backcountry.exe -- --seed=2026`. Igra sama shranjuje trenutno odpravo.
+Za Windows odpri `Ebb-Fieldwork.exe` v paketu za preizkus. Za razvoj odpri `project.godot` z Godotom 4.7 in pritisni **F5**. Igra sama shranjuje trenutno odpravo. Če že imaš odpravo, za preizkus drugega semena brez shranjevanja uporabi `Ebb-Fieldwork.exe -- --ephemeral --seed=2026`.
 
 Podrobnosti o predmetih, jamah, nalogah in ekipnem preizkusu so v [terenskem priročniku](FIELD-GUIDE.md).
 
